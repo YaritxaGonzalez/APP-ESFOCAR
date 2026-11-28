@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import com.example.caso_semestral.data.ResultadoLogin
+import com.example.caso_semestral.data.ResultadoRegistro
 
 // Estado de la sesión: evita mostrar el login un instante mientras se lee DataStore
 sealed interface EstadoSesion {
@@ -93,38 +94,38 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    // paso 1 del registro: avisa si el alias está libre antes de pasar a elegir asignaturas
-    fun comprobarAlias(alias: String, resultado: (Boolean) -> Unit) {
-        viewModelScope.launch { resultado(repo.aliasDisponible(alias)) }
-    }
 
-    // paso 2 del registro: crea la cuenta con su rol y asignaturas, e inicia sesión
+    // paso 2 del registro: crea la cuenta en el servidor, guarda las asignaturas e inicia sesión
     fun registrar(
         alias: String,
         password: String,
         repetir: String,
-        rol: Rol,
+        codigoSeccion: String,
         asignaturaIds: List<Int>
     ) {
-        if (!validarRegistro(alias, password, repetir) || asignaturaIds.isEmpty()) {
+        if (!validarRegistro(alias, password, repetir) || codigoSeccion.isBlank() || asignaturaIds.isEmpty()) {
             _ui.value = AuthUiState(error = "Revisa los datos ingresados")
             return
         }
-        if (!validarAliasPorRol(alias, rol)) {
-            _ui.value = AuthUiState(
-                error = if (rol == Rol.DOCENTE) "El alias de docente debe ser Docente_[nombre]"
-                else "El prefijo Docente_ es solo para docentes"
-            )
+        if (!validarAliasPorRol(alias, Rol.ESTUDIANTE)) {
+            _ui.value = AuthUiState(error = "El prefijo Docente_ es solo para docentes")
             return
         }
         viewModelScope.launch {
             _ui.value = AuthUiState(cargando = true)
-            val id = repo.registrar(alias, password, rol, asignaturaIds)
-            if (id == null) {
-                _ui.value = AuthUiState(error = "Ese alias ya está en uso")
-            } else {
-                sesion.iniciar(id)   // el registro inicia sesión automáticamente
-                _ui.value = AuthUiState()
+            when (val resultado = repo.registrar(alias, password, codigoSeccion, asignaturaIds)) {
+                is ResultadoRegistro.Exito -> {
+                    sesion.iniciar(resultado.usuarioId)   // el registro inicia sesión automáticamente
+                    _ui.value = AuthUiState()
+                }
+                ResultadoRegistro.AliasEnUso ->
+                    _ui.value = AuthUiState(error = "Ese alias ya está en uso. Vuelve atrás y elige otro")
+                is ResultadoRegistro.DatosInvalidos ->
+                    _ui.value = AuthUiState(error = resultado.mensaje)
+                ResultadoRegistro.SinConexion ->
+                    _ui.value = AuthUiState(error = "No se pudo conectar con el servidor. Revisa tu conexión.")
+                ResultadoRegistro.ErrorServidor ->
+                    _ui.value = AuthUiState(error = "El servidor respondió con un error. Inténtalo más tarde")
             }
         }
     }
