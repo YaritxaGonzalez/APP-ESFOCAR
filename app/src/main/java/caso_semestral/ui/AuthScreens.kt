@@ -110,7 +110,7 @@ fun RegistroScreen(vm: AuthViewModel, rolInicial: Rol = Rol.ESTUDIANTE, onVolver
     var password by remember { mutableStateOf("") }
     var repetir by remember { mutableStateOf("") }
     val marcadas = remember { mutableStateListOf<Int>() }
-    val asignaturas = remember { CatalogoAsignaturas.todas() }
+    val asignaturas by vm.catalogo.collectAsState()
 
     val esDocente = rol == Rol.DOCENTE
     val color = if (esDocente) ColorDocente else VerdeInstitucional

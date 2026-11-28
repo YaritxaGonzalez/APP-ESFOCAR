@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import com.example.caso_semestral.data.ResultadoLogin
 import com.example.caso_semestral.data.ResultadoRegistro
+import com.example.caso_semestral.data.CatalogoAsignaturas
 
 // Estado de la sesión: evita mostrar el login un instante mientras se lee DataStore
 sealed interface EstadoSesion {
@@ -45,6 +46,13 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = AuthRepository(db.usuarioDao(), db.usuarioAsignaturaDao())
     private val fotoRepo = FotoPerfilRepository(app, db.usuarioDao())
     private val sesion = SesionManager(app)
+
+    // asignaturas para elegir al registrarse: vienen del backend (o de la lista local si no hay red)
+    val catalogo: StateFlow<List<Asignatura>> = CatalogoAsignaturas.lista
+
+    init {
+        viewModelScope.launch { CatalogoAsignaturas.cargar() }
+    }
 
     val estadoSesion: StateFlow<EstadoSesion> = sesion.usuarioId
         .map { id -> if (id == null) EstadoSesion.SinSesion else EstadoSesion.ConSesion(id) }
