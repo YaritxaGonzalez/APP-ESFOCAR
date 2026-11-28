@@ -140,6 +140,9 @@ fun InicioScreen(
             }
         }
 
+        // API externa: resumen de un tema desde Wikipedia
+        ExplorarTemaCard()
+
         // Continuar estudiando: los 2 documentos más recientes (la lista ya viene ordenada por fecha)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Continuar estudiando", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))

@@ -28,3 +28,6 @@ fun validarAliasPorRol(alias: String, rol: Rol): Boolean {
         !empiezaConPrefijo
     }
 }
+
+// Búsqueda de temas: al menos 3 caracteres (sin contar espacios sobrantes)
+fun validarTema(tema: String): Boolean = tema.trim().length >= 3
