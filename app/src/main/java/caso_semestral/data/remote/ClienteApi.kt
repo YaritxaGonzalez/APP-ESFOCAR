@@ -7,14 +7,13 @@ import java.util.concurrent.TimeUnit
 
 object ClienteApi {
 
-    // Emulador de Android Studio: 10.0.2.2 es el PC donde corre el backend.
-    // Teléfono físico: cambia por la IP de tu PC en la red Wi-Fi, ej. "http://192.168.1.50:8081/api/"
-    // (el teléfono y el PC deben estar en la misma red). Debe terminar en "/".
-    const val BASE_URL = "http://10.0.2.2:8081/api/"
+    // Servidor desplegado en Render (debe terminar en "/api/")
+    const val BASE_URL = "https://app-esfocar.onrender.com/api/"
 
+    // 60 s: el plan gratuito de Render duerme el servidor y la primera llamada tarda en despertarlo
     private val http = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(10, TimeUnit.SECONDS)
+        .connectTimeout(60, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
         .build()
 
     val api: EsfocarApi by lazy {
