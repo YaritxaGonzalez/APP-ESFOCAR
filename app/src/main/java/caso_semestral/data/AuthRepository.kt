@@ -5,12 +5,14 @@ import com.example.caso_semestral.data.local.UsuarioAsignaturaEntity
 import com.example.caso_semestral.data.local.UsuarioDao
 import com.example.caso_semestral.data.local.UsuarioEntity
 import com.example.caso_semestral.data.remote.ClienteApi
+import com.example.caso_semestral.data.remote.ErrorResponse
 import com.example.caso_semestral.data.remote.EsfocarApi
 import com.example.caso_semestral.data.remote.LoginRequest
+import com.example.caso_semestral.data.remote.RegistroRequest
 import com.example.caso_semestral.model.Asignatura
 import com.example.caso_semestral.model.Rol
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import com.google.gson.Gson
+import retrofit2.Response
 import java.io.IOException
 
 // Resultado del login contra el backend
@@ -22,42 +24,49 @@ sealed interface ResultadoLogin {
     data object ErrorServidor : ResultadoLogin           // cualquier otra respuesta inesperada
 }
 
+// Resultado del registro contra el backend
+sealed interface ResultadoRegistro {
+    data class Exito(val usuarioId: Int) : ResultadoRegistro
+    data object AliasEnUso : ResultadoRegistro                        // 409
+    data class DatosInvalidos(val mensaje: String) : ResultadoRegistro // 400 (alias, clave o sección no válidos)
+    data object SinConexion : ResultadoRegistro
+    data object ErrorServidor : ResultadoRegistro
+}
+
 class AuthRepository(
     private val usuarioDao: UsuarioDao,
     private val asignaturaDao: UsuarioAsignaturaDao,
     private val api: EsfocarApi = ClienteApi.api
 ) {
 
-    // paso 1 del registro: ¿el alias está libre?
-    suspend fun aliasDisponible(alias: String): Boolean =
-        usuarioDao.buscarPorAlias(alias.trim()) == null
-
-    // crea la cuenta con su rol y guarda las asignaturas elegidas (paso 2)
-    // devuelve el id del usuario creado, o null si el alias ya existe
+    // registro contra el backend (POST /api/auth/registro): la cuenta nace en el servidor como ESTUDIANTE.
+    // Las asignaturas elegidas se guardan en el teléfono (el backend aún no las maneja).
     suspend fun registrar(
         alias: String,
         password: String,
-        rol: Rol,
+        codigoSeccion: String,
         asignaturaIds: List<Int>
-    ): Int? = withContext(Dispatchers.Default) {
-        val aliasLimpio = alias.trim()
-        val salt = Seguridad.nuevoSalt()
-        val usuario = UsuarioEntity(
-            alias = aliasLimpio,
-            passwordHash = Seguridad.hash(password, salt),
-            salt = salt,
-            rol = rol.name
-        )
-        val id = usuarioDao.insertar(usuario)
-        if (id == -1L) {
-            null
-        } else {
-            val usuarioId = id.toInt()
-            asignaturaDao.insertar(
-                asignaturaIds.distinct().map { UsuarioAsignaturaEntity(usuarioId, it) }
-            )
-            usuarioId
+    ): ResultadoRegistro {
+        val respuesta = try {
+            api.registro(RegistroRequest(alias.trim(), password, codigoSeccion.trim()))
+        } catch (e: IOException) {
+            return ResultadoRegistro.SinConexion
         }
+
+        when (respuesta.code()) {
+            409 -> return ResultadoRegistro.AliasEnUso
+            400 -> return ResultadoRegistro.DatosInvalidos(
+                mensajeDeError(respuesta) ?: "Revisa los datos ingresados"
+            )
+        }
+        val usuario = respuesta.body()
+        if (!respuesta.isSuccessful || usuario == null) return ResultadoRegistro.ErrorServidor
+
+        val usuarioId = usuarioLocal(usuario.alias, usuario.rol)
+        asignaturaDao.insertar(
+            asignaturaIds.distinct().map { UsuarioAsignaturaEntity(usuarioId, it) }
+        )
+        return ResultadoRegistro.Exito(usuarioId)
     }
 
     // login contra el backend (POST /api/auth/login)
@@ -76,6 +85,12 @@ class AuthRepository(
 
         return ResultadoLogin.Exito(usuarioLocal(usuario.alias, usuario.rol))
     }
+
+    // lee el {"error": "..."} que manda el backend
+    private fun mensajeDeError(respuesta: Response<*>): String? =
+        runCatching {
+            Gson().fromJson(respuesta.errorBody()?.string(), ErrorResponse::class.java)?.error
+        }.getOrNull()
 
     // El backend es quien autentica; Room queda como caché local (documentos, foto, asignaturas).
     // Si el alias ya existe localmente se reutiliza su id, así no se pierden sus datos.
