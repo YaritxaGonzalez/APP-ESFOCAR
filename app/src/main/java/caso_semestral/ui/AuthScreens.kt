@@ -33,7 +33,7 @@ fun LoginScreen(vm: AuthViewModel, rol: Rol, onIrARegistro: () -> Unit, onVolver
     // el rol viene de la pantalla de bienvenida: define el color y qué alias se aceptan
     val esDocente = rol == Rol.DOCENTE
     val color = if (esDocente) ColorDocente else VerdeInstitucional
-    val aliasOk = validarAliasPorRol(alias, rol)
+    val aliasOk = esDocente || validarAliasPorRol(alias, rol)
     val errorRol: String? = when {
         alias.isBlank() || aliasOk -> null
         esDocente -> "Los docentes ingresan con un alias Docente_[nombre]"
