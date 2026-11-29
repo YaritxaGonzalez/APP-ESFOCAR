@@ -43,6 +43,8 @@ import com.example.caso_semestral.model.Rol
 import com.example.caso_semestral.viewmodel.AuthViewModel
 import com.example.caso_semestral.viewmodel.DocumentosViewModel
 import com.example.caso_semestral.viewmodel.EstadoSesion
+import com.example.caso_semestral.viewmodel.MaterialAlumnoViewModel
+import com.example.caso_semestral.viewmodel.QuizAlumnoViewModel
 import com.example.caso_semestral.viewmodel.QuizDocenteViewModel
 import kotlinx.coroutines.launch
 
@@ -64,12 +66,11 @@ private fun NavHostController.irAPestana(ruta: String) {
 }
 
 // ---------- Transiciones entre pantallas ----------
-// Registro, Visor y Quizzes entran deslizándose desde la derecha; el resto (pestañas, login) con desvanecimiento
+// Las pantallas "de detalle" entran deslizándose desde la derecha; el resto (pestañas, login) con desvanecimiento
 private const val DURACION = 300
 
 private fun String?.deslizante() =
-    this == Rutas.VISOR || this == Rutas.REGISTRO || this == Rutas.LOGIN ||
-            this == Rutas.QUIZZES || this == Rutas.QUIZ_FORM
+    this == Rutas.VISOR || this == Rutas.REGISTRO || this == Rutas.LOGIN || this in Rutas.conFlecha
 
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.entrada(): EnterTransition =
     if (targetState.destination.route.deslizante())
@@ -112,12 +113,14 @@ fun AppRoot(
 @Composable
 private fun ContenidoApp(
     estado: EstadoSesion,
-    rol: Rol,                       // NUEVO
+    rol: Rol,
     authVm: AuthViewModel,
     docVm: DocumentosViewModel
 ) {
     val nav = rememberNavController()
-    val quizVm: QuizDocenteViewModel = viewModel()   // quizzes del docente
+    val quizVm: QuizDocenteViewModel = viewModel()          // quizzes del docente
+    val quizAlumnoVm: QuizAlumnoViewModel = viewModel()     // quizzes del alumno
+    val materialVm: MaterialAlumnoViewModel = viewModel()   // material de los docentes
     val backStack by nav.currentBackStackEntryAsState()
     val ruta = backStack?.destination?.route
 
@@ -127,13 +130,13 @@ private fun ContenidoApp(
     val scope = rememberCoroutineScope()
 
     val alias by authVm.alias.collectAsState()
-    val asignaturas by authVm.asignaturas.collectAsState()   // NUEVO
-    val foto by authVm.foto.collectAsState()                 // NUEVO: foto de perfil
+    val asignaturas by authVm.asignaturas.collectAsState()
+    val foto by authVm.foto.collectAsState()
     val documentos by docVm.documentos.collectAsState()
     val mensaje by docVm.mensaje.collectAsState()
     var confirmarCierre by remember { mutableStateOf(false) }
 
-    // NUEVO: cada rol tiene su color, su menú y sus pantallas
+    // cada rol tiene su color, su menú y sus pantallas
     val esDocente = rol == Rol.DOCENTE
     val colorRol = if (esDocente) ColorDocente else VerdeInstitucional
     val pestanas = remember(esDocente) { pestanasPara(esDocente) }
@@ -166,6 +169,10 @@ private fun ContenidoApp(
         ?: (when (ruta) {
             Rutas.QUIZZES -> "Mis quizzes"
             Rutas.QUIZ_FORM -> "Quiz"
+            Rutas.QUIZZES_ALUMNO -> "Quizzes"
+            Rutas.QUIZ_RESOLVER -> "Responder quiz"
+            Rutas.QUIZ_RESULTADO -> "Resultado"
+            Rutas.MATERIAL_ALUMNO -> "Material de clase"
             else -> null
         })
         ?: seleccionado?.nombre?.substringAfter("_")
@@ -245,7 +252,7 @@ private fun ContenidoApp(
                             AnimatedContent(targetState = tituloBarra, label = "tituloBarra") { t -> Text(t) }
                         },
                         navigationIcon = {
-                            if (ruta == Rutas.VISOR || ruta == Rutas.QUIZZES || ruta == Rutas.QUIZ_FORM) {
+                            if (ruta in Rutas.conFlecha) {
                                 IconButton(onClick = { nav.popBackStack() }) {
                                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver")
                                 }
@@ -256,7 +263,7 @@ private fun ContenidoApp(
                             }
                         },
                         colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = colorRol,                      // CAMBIADO
+                            containerColor = colorRol,
                             titleContentColor = Color.White,
                             navigationIconContentColor = Color.White
                         )
@@ -276,7 +283,7 @@ private fun ContenidoApp(
                                 onClick = { nav.irAPestana(p.ruta) },
                                 icon = { Icon(p.icono, contentDescription = null) },
                                 label = { Text(p.titulo) },
-                                // NUEVO: el docente ve la selección en dorado
+                                // el docente ve la selección en dorado
                                 colors = if (esDocente) {
                                     NavigationBarItemDefaults.colors(
                                         selectedIconColor = ColorDocente,
@@ -301,7 +308,7 @@ private fun ContenidoApp(
                 popEnterTransition = { entradaAtras() },
                 popExitTransition = { salidaAtras() }
             ) {
-                // NUEVO: primera pantalla, elegir estudiante o docente
+                // primera pantalla: elegir estudiante o docente
                 composable(Rutas.BIENVENIDA) {
                     BienvenidaScreen(
                         onEstudiante = { nav.navigate(Rutas.login(Rol.ESTUDIANTE)) },
@@ -327,7 +334,7 @@ private fun ContenidoApp(
                     val rolElegido = Rutas.rolDe(entry.arguments?.getString("rol"))
                     RegistroScreen(authVm, rolInicial = rolElegido) { nav.popBackStack() }
                 }
-                // CAMBIADO: según el rol se muestra un Inicio distinto
+                // según el rol se muestra un Inicio distinto
                 composable(Rutas.INICIO) {
                     if (esDocente) {
                         InicioDocenteScreen(
@@ -343,11 +350,12 @@ private fun ContenidoApp(
                             alias = alias,
                             documentos = documentos,
                             onIrDocumentos = { nav.irAPestana(Rutas.DOCUMENTOS) },
+                            onIrQuizzes = { nav.navigate(Rutas.QUIZZES_ALUMNO) },
+                            onIrMaterial = { nav.navigate(Rutas.MATERIAL_ALUMNO) },
                             onAbrir = { id -> nav.navigate(Rutas.visor(id)) }
                         )
                     }
                 }
-                // CAMBIADO: recibe el rol y las asignaturas
                 composable(Rutas.DOCUMENTOS) {
                     DocumentosScreen(
                         vm = docVm,
@@ -362,7 +370,8 @@ private fun ContenidoApp(
                 ) { entrada ->
                     VisorScreen(docVm, entrada.arguments?.getInt("id") ?: -1)
                 }
-                // quizzes del docente: lista y formulario
+
+                // ----- quizzes del docente: lista y formulario -----
                 composable(Rutas.QUIZZES) {
                     MisQuizzesScreen(
                         vm = quizVm,
@@ -382,7 +391,59 @@ private fun ContenidoApp(
                         onTerminar = { nav.popBackStack() }
                     )
                 }
-                // CAMBIADO: el perfil recibe rol y asignaturas
+
+                // ----- quizzes del alumno: lista, responder y resultado -----
+                composable(Rutas.QUIZZES_ALUMNO) {
+                    QuizzesAlumnoScreen(
+                        vm = quizAlumnoVm,
+                        alias = alias,
+                        asignaturas = asignaturas,
+                        onResponder = { id ->
+                            quizAlumnoVm.abrir(id)   // intento nuevo con el estado limpio
+                            nav.navigate(Rutas.quizResolver(id))
+                        }
+                    )
+                }
+                composable(
+                    Rutas.QUIZ_RESOLVER,
+                    arguments = listOf(navArgument("id") { type = NavType.LongType })
+                ) { entrada ->
+                    ResolverQuizScreen(
+                        vm = quizAlumnoVm,
+                        alias = alias,
+                        quizId = entrada.arguments?.getLong("id") ?: 0L,
+                        onResultado = {
+                            nav.navigate(Rutas.QUIZ_RESULTADO) {
+                                popUpTo(Rutas.QUIZ_RESOLVER) { inclusive = true }
+                            }
+                        },
+                        onSalir = { nav.popBackStack() }
+                    )
+                }
+                composable(Rutas.QUIZ_RESULTADO) {
+                    ResultadoQuizScreen(
+                        vm = quizAlumnoVm,
+                        onVolver = { nav.popBackStack() },
+                        onReintentar = { id ->
+                            nav.navigate(Rutas.quizResolver(id)) {
+                                popUpTo(Rutas.QUIZ_RESULTADO) { inclusive = true }
+                            }
+                        }
+                    )
+                }
+
+                // ----- material de los docentes -----
+                composable(Rutas.MATERIAL_ALUMNO) {
+                    MaterialAlumnoScreen(
+                        vm = materialVm,
+                        usuarioId = usuarioId ?: 0,
+                        alias = alias,
+                        asignaturas = asignaturas,
+                        onAbrir = { id -> nav.navigate(Rutas.visor(id)) },
+                        onIrDocumentos = { nav.irAPestana(Rutas.DOCUMENTOS) }
+                    )
+                }
+
                 composable(Rutas.PERFIL) {
                     PerfilScreen(
                         alias = alias,
