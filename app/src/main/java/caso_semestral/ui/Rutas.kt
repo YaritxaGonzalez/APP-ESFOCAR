@@ -10,8 +10,11 @@ object Rutas {
     const val DOCUMENTOS = "documentos"
     const val PERFIL = "perfil"
     const val VISOR = "visor/{id}"
+    const val QUIZZES = "quizzes"             // lista de quizzes del docente
+    const val QUIZ_FORM = "quiz_form/{id}"    // formulario; id = 0 es un quiz nuevo
 
     fun visor(id: Int) = "visor/$id"
+    fun quizForm(id: Long) = "quiz_form/$id"
     fun login(rol: Rol) = "login/${rol.name.lowercase()}"
     fun registro(rol: Rol) = "registro/${rol.name.lowercase()}"
 

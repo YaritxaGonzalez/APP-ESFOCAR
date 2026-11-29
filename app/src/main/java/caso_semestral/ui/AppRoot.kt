@@ -43,6 +43,7 @@ import com.example.caso_semestral.model.Rol
 import com.example.caso_semestral.viewmodel.AuthViewModel
 import com.example.caso_semestral.viewmodel.DocumentosViewModel
 import com.example.caso_semestral.viewmodel.EstadoSesion
+import com.example.caso_semestral.viewmodel.QuizDocenteViewModel
 import kotlinx.coroutines.launch
 
 private data class Pestana(val ruta: String, val titulo: String, val icono: ImageVector)
@@ -63,10 +64,12 @@ private fun NavHostController.irAPestana(ruta: String) {
 }
 
 // ---------- Transiciones entre pantallas ----------
-// Registro y Visor entran deslizándose desde la derecha; el resto (pestañas, login) con desvanecimiento
+// Registro, Visor y Quizzes entran deslizándose desde la derecha; el resto (pestañas, login) con desvanecimiento
 private const val DURACION = 300
 
-private fun String?.deslizante() = this == Rutas.VISOR || this == Rutas.REGISTRO || this == Rutas.LOGIN
+private fun String?.deslizante() =
+    this == Rutas.VISOR || this == Rutas.REGISTRO || this == Rutas.LOGIN ||
+            this == Rutas.QUIZZES || this == Rutas.QUIZ_FORM
 
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.entrada(): EnterTransition =
     if (targetState.destination.route.deslizante())
@@ -114,6 +117,7 @@ private fun ContenidoApp(
     docVm: DocumentosViewModel
 ) {
     val nav = rememberNavController()
+    val quizVm: QuizDocenteViewModel = viewModel()   // quizzes del docente
     val backStack by nav.currentBackStackEntryAsState()
     val ruta = backStack?.destination?.route
 
@@ -159,6 +163,11 @@ private fun ContenidoApp(
     val conBarraSuperior = ruta != null && ruta !in Rutas.publicas
     val conBarraInferior = ruta in Rutas.pestanas
     val titulo = pestanas.find { it.ruta == ruta }?.titulo
+        ?: (when (ruta) {
+            Rutas.QUIZZES -> "Mis quizzes"
+            Rutas.QUIZ_FORM -> "Quiz"
+            else -> null
+        })
         ?: seleccionado?.nombre?.substringAfter("_")
         ?: "Documento"
     var tituloBarra by remember { mutableStateOf("") }
@@ -236,7 +245,7 @@ private fun ContenidoApp(
                             AnimatedContent(targetState = tituloBarra, label = "tituloBarra") { t -> Text(t) }
                         },
                         navigationIcon = {
-                            if (ruta == Rutas.VISOR) {
+                            if (ruta == Rutas.VISOR || ruta == Rutas.QUIZZES || ruta == Rutas.QUIZ_FORM) {
                                 IconButton(onClick = { nav.popBackStack() }) {
                                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver")
                                 }
@@ -326,6 +335,7 @@ private fun ContenidoApp(
                             asignaturas = asignaturas,
                             documentos = documentos,
                             onIrDocumentos = { nav.irAPestana(Rutas.DOCUMENTOS) },
+                            onIrQuizzes = { nav.navigate(Rutas.QUIZZES) },
                             onAbrir = { id -> nav.navigate(Rutas.visor(id)) }
                         )
                     } else {
@@ -351,6 +361,26 @@ private fun ContenidoApp(
                     arguments = listOf(navArgument("id") { type = NavType.IntType })
                 ) { entrada ->
                     VisorScreen(docVm, entrada.arguments?.getInt("id") ?: -1)
+                }
+                // quizzes del docente: lista y formulario
+                composable(Rutas.QUIZZES) {
+                    MisQuizzesScreen(
+                        vm = quizVm,
+                        alias = alias,
+                        onNuevo = { nav.navigate(Rutas.quizForm(0)) },
+                        onEditar = { id -> nav.navigate(Rutas.quizForm(id)) }
+                    )
+                }
+                composable(
+                    Rutas.QUIZ_FORM,
+                    arguments = listOf(navArgument("id") { type = NavType.LongType })
+                ) { entrada ->
+                    QuizFormScreen(
+                        vm = quizVm,
+                        alias = alias,
+                        quizId = entrada.arguments?.getLong("id") ?: 0L,
+                        onTerminar = { nav.popBackStack() }
+                    )
                 }
                 // CAMBIADO: el perfil recibe rol y asignaturas
                 composable(Rutas.PERFIL) {

@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.*
@@ -46,6 +47,7 @@ fun InicioDocenteScreen(
     asignaturas: List<Asignatura>,
     documentos: List<DocumentoEntity>,
     onIrDocumentos: () -> Unit,
+    onIrQuizzes: () -> Unit,
     onAbrir: (Int) -> Unit
 ) {
     val conectado = rememberHayConexion()
@@ -131,6 +133,33 @@ fun InicioDocenteScreen(
             }
         }
 
+        // Quizzes
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = ColorDocente)
+        ) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(verticalAlignment = Alignment.Top) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("EVALUACIÓN", color = OroAcento, fontSize = 11.sp)
+                        Text("Mis quizzes", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Crea quizzes con explicaciones y publícalos para los alumnos de tu asignatura.",
+                            color = TextoClaro, fontSize = 14.sp
+                        )
+                    }
+                    IconoCuadradoDocente(Icons.Default.Quiz)
+                }
+                Button(
+                    onClick = onIrQuizzes,
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = ColorDocente)
+                ) { Text("Ver y crear quizzes", fontWeight = FontWeight.Bold) }
+            }
+        }
+
         // Material reciente: los 2 más nuevos (la lista ya viene ordenada por fecha)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Material reciente", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
@@ -166,7 +195,6 @@ fun InicioDocenteScreen(
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("PRÓXIMAMENTE", color = OroAcento, fontSize = 11.sp)
                 Text("Más herramientas para docentes", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                Text("· Crear preguntas", color = TextoClaro, fontSize = 14.sp)
                 Text("· Crear casos simulados", color = TextoClaro, fontSize = 14.sp)
                 Text("· Ver resultados de estudiantes", color = TextoClaro, fontSize = 14.sp)
             }
