@@ -18,7 +18,13 @@ import retrofit2.http.Streaming
 // ---------- Login y registro ----------
 data class LoginRequest(val alias: String, val password: String)
 
-data class RegistroRequest(val alias: String, val password: String, val codigoSeccion: String)
+// rol: "ESTUDIANTE" o "DOCENTE" (el docente no necesita código de sección)
+data class RegistroRequest(
+    val alias: String,
+    val password: String,
+    val codigoSeccion: String,
+    val rol: String = "ESTUDIANTE"
+)
 
 data class UsuarioResponse(
     val id: Long,

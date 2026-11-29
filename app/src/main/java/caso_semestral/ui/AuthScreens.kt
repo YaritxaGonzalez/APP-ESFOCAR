@@ -96,10 +96,9 @@ fun LoginScreen(vm: AuthViewModel, rol: Rol, onIrARegistro: () -> Unit, onVolver
 }
 
 
-// Registro en 2 pasos:
-//   Paso 1: alias, código de sección y contraseña (la cuenta se crea en el servidor)
-//   Paso 2: asignaturas que cursa el estudiante (se guardan en el teléfono)
-// Las cuentas de docente las crea el sistema, así que no se registran desde la app.
+// Registro en 2 pasos (estudiante y docente):
+//   Paso 1: alias, contraseña y, solo para el estudiante, el código de sección
+//   Paso 2: asignaturas que cursa el estudiante o que imparte el docente (se guardan en el teléfono)
 @Composable
 fun RegistroScreen(vm: AuthViewModel, rolInicial: Rol = Rol.ESTUDIANTE, onVolver: () -> Unit) {
     val ui by vm.ui.collectAsState()
@@ -124,9 +123,12 @@ fun RegistroScreen(vm: AuthViewModel, rolInicial: Rol = Rol.ESTUDIANTE, onVolver
         val aliasMalo = alias.isNotEmpty() && alias.length < 4
         val passMala = password.isNotEmpty() && password.length < 8
         val repetirMalo = repetir.isNotEmpty() && repetir != password
-        val aliasOk = esDocente || validarAliasPorRol(alias, rol)
-        val errorRol: String? =
-            if (alias.isNotEmpty() && !aliasOk) "El prefijo Docente_ es solo para docentes" else null
+        val aliasOk = validarAliasPorRol(alias, rol)
+        val errorRol: String? = when {
+            alias.isEmpty() || aliasOk -> null
+            esDocente -> "El alias de docente debe ser Docente_[nombre] (ej. Docente_Maria)"
+            else -> "El prefijo Docente_ es solo para docentes"
+        }
 
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             EncabezadoLogo("Paso 1 de 2", "Crear cuenta", color)
@@ -147,39 +149,25 @@ fun RegistroScreen(vm: AuthViewModel, rolInicial: Rol = Rol.ESTUDIANTE, onVolver
                         )
                     }
 
-                    if (esDocente) {
-                        // el docente no se registra: su cuenta la crea el sistema
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = CardDefaults.cardColors(containerColor = ColorDocente.copy(alpha = 0.15f))
-                        ) {
-                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("Cuenta de docente", fontWeight = FontWeight.Bold, color = ColorDocente)
-                                Text(
-                                    "Las cuentas de docente las crea el administrador del sistema. " +
-                                            "Inicia sesión con el alias y la contraseña que te entregaron.",
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                            }
-                        }
-                    } else {
-                        OutlinedTextField(
-                            value = alias,
-                            onValueChange = { alias = it; vm.limpiarError() },
-                            label = { Text("Alias (mínimo 4 caracteres)") },
-                            singleLine = true,
-                            isError = aliasMalo || errorRol != null,
-                            supportingText = {
-                                MensajeAnimado(
-                                    when {
-                                        errorRol != null -> errorRol
-                                        aliasMalo -> "Muy corto"
-                                        else -> null
-                                    }
-                                )
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                    OutlinedTextField(
+                        value = alias,
+                        onValueChange = { alias = it; vm.limpiarError() },
+                        label = { Text(if (esDocente) "Alias (Docente_nombre)" else "Alias (mínimo 4 caracteres)") },
+                        singleLine = true,
+                        isError = aliasMalo || errorRol != null,
+                        supportingText = {
+                            MensajeAnimado(
+                                when {
+                                    errorRol != null -> errorRol
+                                    aliasMalo -> "Muy corto"
+                                    else -> null
+                                }
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    // el código de sección es solo para estudiantes
+                    if (!esDocente) {
                         OutlinedTextField(
                             value = codigoSeccion,
                             onValueChange = { codigoSeccion = it; vm.limpiarError() },
@@ -187,35 +175,36 @@ fun RegistroScreen(vm: AuthViewModel, rolInicial: Rol = Rol.ESTUDIANTE, onVolver
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
-                        OutlinedTextField(
-                            value = password,
-                            onValueChange = { password = it },
-                            label = { Text("Contraseña (mínimo 8 caracteres)") },
-                            visualTransformation = PasswordVisualTransformation(),
-                            singleLine = true,
-                            isError = passMala,
-                            supportingText = { MensajeAnimado(if (passMala) "Muy corta" else null) },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        OutlinedTextField(
-                            value = repetir,
-                            onValueChange = { repetir = it },
-                            label = { Text("Repetir contraseña") },
-                            visualTransformation = PasswordVisualTransformation(),
-                            singleLine = true,
-                            isError = repetirMalo,
-                            supportingText = { MensajeAnimado(if (repetirMalo) "Las contraseñas no coinciden" else null) },
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                    }
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = { Text("Contraseña (mínimo 8 caracteres)") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        isError = passMala,
+                        supportingText = { MensajeAnimado(if (passMala) "Muy corta" else null) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = repetir,
+                        onValueChange = { repetir = it },
+                        label = { Text("Repetir contraseña") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        isError = repetirMalo,
+                        supportingText = { MensajeAnimado(if (repetirMalo) "Las contraseñas no coinciden" else null) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
 
-                        Button(
-                            onClick = { paso = 2 },
-                            enabled = validarRegistro(alias, password, repetir) && aliasOk && codigoSeccion.isNotBlank(),
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColors(containerColor = color)
-                        ) {
-                            Text("Continuar")
-                        }
+                    Button(
+                        onClick = { paso = 2 },
+                        enabled = validarRegistro(alias, password, repetir) && aliasOk &&
+                                (esDocente || codigoSeccion.isNotBlank()),
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = color)
+                    ) {
+                        Text("Continuar")
                     }
                     TextButton(onClick = onVolver, modifier = Modifier.fillMaxWidth()) {
                         Text("Ya tengo cuenta", color = color)
@@ -225,7 +214,11 @@ fun RegistroScreen(vm: AuthViewModel, rolInicial: Rol = Rol.ESTUDIANTE, onVolver
         }
     } else {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            EncabezadoLogo("Paso 2 de 2", "Elige tus asignaturas", color)
+            EncabezadoLogo(
+                "Paso 2 de 2",
+                if (esDocente) "Elige las asignaturas que impartes" else "Elige tus asignaturas",
+                color
+            )
 
             Aparece {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -251,7 +244,7 @@ fun RegistroScreen(vm: AuthViewModel, rolInicial: Rol = Rol.ESTUDIANTE, onVolver
                     MensajeAnimado(ui.error, color = MaterialTheme.colorScheme.error)
 
                     Button(
-                        onClick = { vm.registrar(alias, password, repetir, codigoSeccion, marcadas.toList()) },
+                        onClick = { vm.registrar(alias, password, repetir, codigoSeccion, marcadas.toList(), rol) },
                         enabled = marcadas.isNotEmpty() && !ui.cargando,
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(containerColor = color)
@@ -260,7 +253,7 @@ fun RegistroScreen(vm: AuthViewModel, rolInicial: Rol = Rol.ESTUDIANTE, onVolver
                             if (cargando) {
                                 CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
                             } else {
-                                Text("Empezar a estudiar")
+                                Text(if (esDocente) "Crear cuenta de docente" else "Empezar a estudiar")
                             }
                         }
                     }

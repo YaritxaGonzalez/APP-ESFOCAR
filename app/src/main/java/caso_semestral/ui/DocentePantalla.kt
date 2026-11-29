@@ -17,6 +17,11 @@ import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,12 +50,15 @@ private val ColorSinInternetDocente = Color(0xFFFFB74D)
 fun InicioDocenteScreen(
     alias: String,
     asignaturas: List<Asignatura>,
+    catalogo: List<Asignatura>,                         // todas las asignaturas disponibles para inscribirse
     documentos: List<DocumentoEntity>,
+    onGuardarAsignaturas: (List<Int>) -> Unit,          // inscribirse (o cambiar la inscripción)
     onIrDocumentos: () -> Unit,
     onIrQuizzes: () -> Unit,
     onAbrir: (Int) -> Unit
 ) {
     val conectado = rememberHayConexion()
+    var editandoAsignaturas by remember { mutableStateOf(false) }
     val colorEstado = if (conectado) OroAcento else ColorSinInternetDocente
 
     Column(
@@ -94,18 +102,34 @@ fun InicioDocenteScreen(
             shape = RoundedCornerShape(24.dp),
             colors = CardDefaults.cardColors(containerColor = ColorDocente)
         ) {
-            Row(Modifier.padding(20.dp), verticalAlignment = Alignment.Top) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("ASIGNATURAS QUE IMPARTES (${asignaturas.size})", color = OroAcento, fontSize = 11.sp)
-                    if (asignaturas.isEmpty()) {
-                        Text("Aún no tienes asignaturas asignadas.", color = TextoClaro, fontSize = 14.sp)
-                    } else {
-                        asignaturas.forEach {
-                            Text("· ${it.nombre}", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(verticalAlignment = Alignment.Top) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("ASIGNATURAS QUE IMPARTES (${asignaturas.size})", color = OroAcento, fontSize = 11.sp)
+                        if (asignaturas.isEmpty()) {
+                            Text(
+                                "Aún no estás inscrito en ninguna asignatura. Inscríbete para poder subir material.",
+                                color = TextoClaro, fontSize = 14.sp
+                            )
+                        } else {
+                            asignaturas.forEach {
+                                Text("· ${it.nombre}", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
+                    IconoCuadradoDocente(Icons.Default.School)
                 }
-                IconoCuadradoDocente(Icons.Default.School)
+                Button(
+                    onClick = { editandoAsignaturas = true },
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = ColorDocente)
+                ) {
+                    Text(
+                        if (asignaturas.isEmpty()) "Inscribirme en asignaturas" else "Editar mis asignaturas",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
         }
 
@@ -216,6 +240,43 @@ fun InicioDocenteScreen(
                 color = TextoClaro, fontSize = 14.sp
             )
         }
+    }
+
+    // diálogo para inscribirse en asignaturas (sirve aunque la cuenta ya exista)
+    if (editandoAsignaturas) {
+        val marcadas = remember { mutableStateListOf<Int>().apply { addAll(asignaturas.map { it.id }) } }
+        AlertDialog(
+            onDismissRequest = { editandoAsignaturas = false },
+            title = { Text("Asignaturas que impartes") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    catalogo.forEach { a ->
+                        val marcada = a.id in marcadas
+                        val alternar = {
+                            if (marcada) marcadas.remove(a.id) else marcadas.add(a.id)
+                            Unit
+                        }
+                        Row(
+                            Modifier.fillMaxWidth().clickable { alternar() },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(checked = marcada, onCheckedChange = { alternar() })
+                            Text(a.nombre)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = marcadas.isNotEmpty(),
+                    onClick = {
+                        onGuardarAsignaturas(marcadas.toList())
+                        editandoAsignaturas = false
+                    }
+                ) { Text("Guardar") }
+            },
+            dismissButton = { TextButton(onClick = { editandoAsignaturas = false }) { Text("Cancelar") } }
+        )
     }
 }
 

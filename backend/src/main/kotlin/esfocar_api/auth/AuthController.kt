@@ -9,7 +9,14 @@ import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 
-data class RegistroRequest(val alias: String, val password: String, val codigoSeccion: String)
+// rol y codigoSeccion son opcionales: si no viene rol se asume ESTUDIANTE (compatible con la app anterior).
+// El docente no necesita código de sección.
+data class RegistroRequest(
+    val alias: String,
+    val password: String,
+    val codigoSeccion: String? = null,
+    val rol: String? = null
+)
 data class LoginRequest(val alias: String, val password: String)
 data class UsuarioResponse(val id: Long, val alias: String, val rol: String, val seccionId: Long?)
 
@@ -33,15 +40,25 @@ class AuthController(
         if (req.password.length !in 8..64)
             return error(HttpStatus.BAD_REQUEST, "La contraseña debe tener entre 8 y 64 caracteres")
 
-        val seccionId = repo.seccionIdPorCodigo(req.codigoSeccion.trim().uppercase())
-            ?: return error(HttpStatus.BAD_REQUEST, "Código de sección no válido")
+        // solo se pueden crear cuentas de estudiante o docente desde la app (nunca ADMIN)
+        val rol = (req.rol ?: "ESTUDIANTE").trim().uppercase()
+        if (rol != "ESTUDIANTE" && rol != "DOCENTE")
+            return error(HttpStatus.BAD_REQUEST, "Rol no válido")
+
+        // el estudiante necesita un código de sección válido; el docente no
+        val seccionId: Long? = if (rol == "ESTUDIANTE") {
+            repo.seccionIdPorCodigo((req.codigoSeccion ?: "").trim().uppercase())
+                ?: return error(HttpStatus.BAD_REQUEST, "Código de sección no válido")
+        } else null
 
         if (repo.buscarPorAlias(alias) != null)
             return error(HttpStatus.CONFLICT, "Ese alias ya está en uso")
 
         return try {
-            val id = repo.crear(alias, encoder.encode(req.password)!!, "ESTUDIANTE", seccionId)
-            ResponseEntity.status(HttpStatus.CREATED).body(UsuarioResponse(id, alias, "ESTUDIANTE", seccionId))
+            val id = repo.crear(alias, encoder.encode(req.password)!!, rol, seccionId)
+            // igual que el docente de prueba: queda asignado a la sección A (solo para el MVP)
+            if (rol == "DOCENTE") runCatching { repo.asignarDocenteASeccionA(id) }
+            ResponseEntity.status(HttpStatus.CREATED).body(UsuarioResponse(id, alias, rol, seccionId))
         } catch (e: DuplicateKeyException) {
             error(HttpStatus.CONFLICT, "Ese alias ya está en uso")
         }
