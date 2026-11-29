@@ -19,6 +19,7 @@ repositories {
 }
 
 dependencies {
+	testImplementation("org.mockito:mockito-core")
 	implementation("org.springframework.boot:spring-boot-starter-webmvc")
 	implementation("org.jetbrains.kotlin:kotlin-reflect")
 	implementation("tools.jackson.module:jackson-module-kotlin")
