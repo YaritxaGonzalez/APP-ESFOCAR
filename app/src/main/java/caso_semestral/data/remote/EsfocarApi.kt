@@ -1,14 +1,19 @@
 package com.example.caso_semestral.data.remote
 
+import okhttp3.MultipartBody
+import okhttp3.ResponseBody
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.Multipart
 import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.PUT
+import retrofit2.http.Part
 import retrofit2.http.Path
 import retrofit2.http.Query
+import retrofit2.http.Streaming
 
 // ---------- Login y registro ----------
 data class LoginRequest(val alias: String, val password: String)
@@ -81,6 +86,59 @@ data class QuizDocenteDto(
     val preguntas: List<PreguntaDocenteDto>
 )
 
+// ---------- Quizzes (lado alumno) ----------
+// el quiz para responder: NO trae cuál es la correcta
+data class OpcionAlumnoDto(val id: Long, val texto: String)
+data class PreguntaAlumnoDto(val id: Long, val enunciado: String, val opciones: List<OpcionAlumnoDto>)
+data class QuizAlumnoDto(
+    val id: Long,
+    val asignaturaId: Long,
+    val titulo: String,
+    val descripcion: String?,
+    val dificultad: String,
+    val preguntas: List<PreguntaAlumnoDto>
+)
+
+data class RespuestaDto(val preguntaId: Long, val opcionId: Long?)
+data class IntentoEntradaDto(val alias: String, val respuestas: List<RespuestaDto>)
+
+// lo que devuelve el servidor al corregir: puntaje + explicaciones
+data class OpcionResultadoDto(val id: Long, val texto: String, val correcta: Boolean, val explicacion: String?)
+data class PreguntaResultadoDto(
+    val preguntaId: Long,
+    val enunciado: String,
+    val explicacion: String?,
+    val opcionElegidaId: Long?,
+    val acertada: Boolean,
+    val opciones: List<OpcionResultadoDto>
+)
+data class ResultadoIntentoDto(
+    val intentoId: Long,
+    val total: Int,
+    val aciertos: Int,
+    val porcentaje: Int,
+    val preguntas: List<PreguntaResultadoDto>
+)
+
+data class IntentoResumenDto(
+    val id: Long,
+    val quizId: Long,
+    val titulo: String,
+    val fecha: String,
+    val total: Int,
+    val aciertos: Int
+)
+
+// ---------- Material ----------
+data class ArchivoDto(
+    val id: Long,
+    val asignaturaId: Long,
+    val nombre: String,
+    val mime: String,
+    val tamano: Long,
+    val actualizado: String
+)
+
 interface EsfocarApi {
 
     @POST("auth/login")
@@ -110,4 +168,42 @@ interface EsfocarApi {
 
     @DELETE("quizzes/{id}")
     suspend fun eliminarQuiz(@Path("id") id: Long, @Query("alias") alias: String): Response<Unit>
+
+    // ----- quizzes del alumno -----
+    @GET("asignaturas/{id}/quizzes")
+    suspend fun quizzesDeAsignatura(@Path("id") id: Long): Response<List<QuizResumenDto>>
+
+    @GET("quizzes/{id}")
+    suspend fun quizParaResponder(@Path("id") id: Long): Response<QuizAlumnoDto>
+
+    @POST("quizzes/{id}/intentos")
+    suspend fun enviarIntento(@Path("id") id: Long, @Body intento: IntentoEntradaDto): Response<ResultadoIntentoDto>
+
+    @GET("intentos")
+    suspend fun misIntentos(@Query("alias") alias: String): Response<List<IntentoResumenDto>>
+
+    // ----- material -----
+    @GET("asignaturas/{id}/material")
+    suspend fun materialDeAsignatura(@Path("id") id: Long, @Query("alias") alias: String): Response<List<ArchivoDto>>
+
+    @Multipart
+    @POST("material")
+    suspend fun subirMaterial(
+        @Query("alias") alias: String,
+        @Query("asignaturaId") asignaturaId: Long,
+        @Query("nombre") nombre: String,
+        @Part archivo: MultipartBody.Part
+    ): Response<ArchivoDto>
+
+    // @Streaming: el archivo se lee por partes, sin cargarlo entero en memoria
+    @Streaming
+    @GET("material/{id}/archivo")
+    suspend fun descargarMaterial(@Path("id") id: Long, @Query("alias") alias: String): Response<ResponseBody>
+
+    @DELETE("material")
+    suspend fun eliminarMaterial(
+        @Query("alias") alias: String,
+        @Query("asignaturaId") asignaturaId: Long,
+        @Query("nombre") nombre: String
+    ): Response<Unit>
 }

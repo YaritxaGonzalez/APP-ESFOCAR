@@ -74,6 +74,8 @@ fun InicioScreen(
     alias: String,
     documentos: List<DocumentoEntity>,
     onIrDocumentos: () -> Unit,
+    onIrQuizzes: () -> Unit,
+    onIrMaterial: () -> Unit,
     onAbrir: (Int) -> Unit
 ) {
     // true si hay internet real; cambia sola cuando se pierde o vuelve la conexión
@@ -166,29 +168,8 @@ fun InicioScreen(
             documentos.take(2).forEach { doc -> TarjetaDocumento(doc) { onAbrir(doc.id) } }
         }
 
-        // Aviso de función futura: quizzes a partir de los documentos
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1E1E)),
-            border = BorderStroke(1.dp, VerdeAcento.copy(alpha = 0.5f))
-        ) {
-            Row(
-                modifier = Modifier.padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                IconoCuadrado(Icons.Default.Quiz)
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("PRÓXIMAMENTE", color = VerdeAcento, fontSize = 11.sp)
-                    Text("Crear quizzes con tus documentos", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                    Text(
-                        "En el futuro se implementará la función de crear quizzes a partir de tus documentos para practicar y autoevaluarte.",
-                        color = TextoSecundario, fontSize = 14.sp
-                    )
-                }
-            }
-        }
+        // Quizzes y material de los docentes
+        AccesosAlumno(onIrQuizzes = onIrQuizzes, onIrMaterial = onIrMaterial)
 
         // Tip
         Row(
