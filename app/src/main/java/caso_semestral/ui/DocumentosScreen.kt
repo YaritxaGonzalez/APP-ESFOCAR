@@ -54,6 +54,9 @@ fun DocumentosScreen(
 
     val colorRol = if (esDocente) ColorDocente else VerdeInstitucional
 
+    // un docente sin asignaturas no puede subir: el material se publica por asignatura
+    val puedeSubir = !esDocente || asignaturas.isNotEmpty()
+
     // el botón "Cargar" se expande solo cuando la lista está arriba del todo
     val listaEstado = rememberLazyListState()
     val botonExpandido by remember { derivedStateOf { listaEstado.firstVisibleItemIndex == 0 } }
@@ -61,7 +64,11 @@ fun DocumentosScreen(
     val selector = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             // el docente primero elige la asignatura; el estudiante carga directo
-            if (esDocente && asignaturas.isNotEmpty()) uriPendiente = uri else vm.cargar(uri)
+            if (esDocente) {
+                if (asignaturas.isNotEmpty()) uriPendiente = uri
+            } else {
+                vm.cargar(uri)
+            }
         }
     }
 
@@ -104,12 +111,20 @@ fun DocumentosScreen(
                         Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(64.dp))
                         Spacer(Modifier.height(12.dp))
                         Text(
-                            if (esDocente) "Aún no hay material aquí" else "Aún no tienes documentos",
+                            when {
+                                esDocente && !puedeSubir -> "Aún no tienes asignaturas"
+                                esDocente -> "Aún no hay material aquí"
+                                else -> "Aún no tienes documentos"
+                            },
                             style = MaterialTheme.typography.titleMedium
                         )
                         Text(
-                            if (esDocente) "Sube PDF, imágenes o archivos de texto para tus asignaturas."
-                            else "Carga PDF, imágenes o archivos de texto para estudiar sin conexión.",
+                            when {
+                                esDocente && !puedeSubir ->
+                                    "Inscríbete en las asignaturas que impartes desde Inicio para poder subir material a tus alumnos."
+                                esDocente -> "Sube PDF, imágenes o archivos de texto para tus asignaturas."
+                                else -> "Carga PDF, imágenes o archivos de texto para estudiar sin conexión."
+                            },
                             textAlign = TextAlign.Center,
                             style = MaterialTheme.typography.bodyMedium
                         )
@@ -162,15 +177,17 @@ fun DocumentosScreen(
             LinearProgressIndicator(Modifier.fillMaxWidth())
         }
 
-        ExtendedFloatingActionButton(
-            onClick = { selector.launch(TIPOS_PERMITIDOS) },
-            icon = { Icon(Icons.Default.UploadFile, contentDescription = null) },
-            text = { Text(if (esDocente) "Subir material" else "Cargar") },
-            expanded = botonExpandido,
-            containerColor = colorRol,
-            contentColor = Color.White,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp)
-        )
+        if (puedeSubir) {
+            ExtendedFloatingActionButton(
+                onClick = { selector.launch(TIPOS_PERMITIDOS) },
+                icon = { Icon(Icons.Default.UploadFile, contentDescription = null) },
+                text = { Text(if (esDocente) "Subir material" else "Cargar") },
+                expanded = botonExpandido,
+                containerColor = colorRol,
+                contentColor = Color.White,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp)
+            )
+        }
     }
 
     // docente: ¿a qué asignatura pertenece el archivo?

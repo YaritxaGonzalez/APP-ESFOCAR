@@ -39,16 +39,18 @@ class AuthRepository(
     private val api: EsfocarApi = ClienteApi.api
 ) {
 
-    // registro contra el backend (POST /api/auth/registro): la cuenta nace en el servidor como ESTUDIANTE.
-    // Las asignaturas elegidas se guardan en el teléfono (el backend aún no las maneja).
+    // registro contra el backend (POST /api/auth/registro): la cuenta nace en el servidor
+    // como ESTUDIANTE o DOCENTE según el rol elegido.
+    // Las asignaturas elegidas (cursa / imparte) se guardan en el teléfono (el backend aún no las maneja).
     suspend fun registrar(
         alias: String,
         password: String,
         codigoSeccion: String,
-        asignaturaIds: List<Int>
+        asignaturaIds: List<Int>,
+        rol: Rol = Rol.ESTUDIANTE
     ): ResultadoRegistro {
         val respuesta = try {
-            api.registro(RegistroRequest(alias.trim(), password, codigoSeccion.trim()))
+            api.registro(RegistroRequest(alias.trim(), password, codigoSeccion.trim(), rol.name))
         } catch (e: IOException) {
             return ResultadoRegistro.SinConexion
         }
@@ -113,6 +115,14 @@ class AuthRepository(
     suspend fun obtenerRol(usuarioId: Int): Rol {
         val texto = usuarioDao.buscarPorId(usuarioId)?.rol ?: return Rol.ESTUDIANTE
         return runCatching { Rol.valueOf(texto) }.getOrDefault(Rol.ESTUDIANTE)
+    }
+
+    // inscribe al usuario (docente ya registrado) en las asignaturas elegidas; reemplaza las anteriores
+    suspend fun guardarAsignaturas(usuarioId: Int, asignaturaIds: List<Int>) {
+        asignaturaDao.reemplazar(
+            usuarioId,
+            asignaturaIds.distinct().map { UsuarioAsignaturaEntity(usuarioId, it) }
+        )
     }
 
     suspend fun obtenerAsignaturas(usuarioId: Int): List<Asignatura> {

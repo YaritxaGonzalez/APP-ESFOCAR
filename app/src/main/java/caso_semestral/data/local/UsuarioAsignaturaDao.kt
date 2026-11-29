@@ -4,13 +4,24 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 
 @Dao
-interface UsuarioAsignaturaDao {
+abstract class UsuarioAsignaturaDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertar(items: List<UsuarioAsignaturaEntity>)
+    abstract suspend fun insertar(items: List<UsuarioAsignaturaEntity>)
 
     @Query("SELECT asignaturaId FROM usuario_asignaturas WHERE usuarioId = :usuarioId ORDER BY asignaturaId")
-    suspend fun idsDe(usuarioId: Int): List<Int>
+    abstract suspend fun idsDe(usuarioId: Int): List<Int>
+
+    @Query("DELETE FROM usuario_asignaturas WHERE usuarioId = :usuarioId")
+    abstract suspend fun borrarDe(usuarioId: Int)
+
+    // deja al usuario inscrito exactamente en estas asignaturas (borra las demás), todo junto
+    @Transaction
+    open suspend fun reemplazar(usuarioId: Int, items: List<UsuarioAsignaturaEntity>) {
+        borrarDe(usuarioId)
+        insertar(items)
+    }
 }

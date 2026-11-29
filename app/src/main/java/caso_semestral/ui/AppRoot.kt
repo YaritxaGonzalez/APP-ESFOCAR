@@ -131,6 +131,7 @@ private fun ContenidoApp(
 
     val alias by authVm.alias.collectAsState()
     val asignaturas by authVm.asignaturas.collectAsState()
+    val catalogo by authVm.catalogo.collectAsState()
     val foto by authVm.foto.collectAsState()
     val documentos by docVm.documentos.collectAsState()
     val mensaje by docVm.mensaje.collectAsState()
@@ -340,7 +341,9 @@ private fun ContenidoApp(
                         InicioDocenteScreen(
                             alias = alias,
                             asignaturas = asignaturas,
+                            catalogo = catalogo,
                             documentos = documentos,
+                            onGuardarAsignaturas = { ids -> authVm.guardarAsignaturas(ids) },
                             onIrDocumentos = { nav.irAPestana(Rutas.DOCUMENTOS) },
                             onIrQuizzes = { nav.navigate(Rutas.QUIZZES) },
                             onAbrir = { id -> nav.navigate(Rutas.visor(id)) }

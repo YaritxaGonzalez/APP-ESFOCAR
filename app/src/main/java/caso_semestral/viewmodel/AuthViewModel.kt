@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -68,8 +69,11 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
         .flatMapLatest { id -> if (id == null) flowOf<Rol?>(null) else flowOf<Rol?>(repo.obtenerRol(id)) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    // sube de valor cada vez que cambian las asignaturas del usuario, para recalcular la lista
+    private val refrescoAsignaturas = MutableStateFlow(0)
+
     // asignaturas del usuario activo (las que cursa o las que imparte)
-    val asignaturas: StateFlow<List<Asignatura>> = sesion.usuarioId
+    val asignaturas: StateFlow<List<Asignatura>> = combine(sesion.usuarioId, refrescoAsignaturas) { id, _ -> id }
         .flatMapLatest { id -> if (id == null) flowOf(emptyList<Asignatura>()) else flowOf(repo.obtenerAsignaturas(id)) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
@@ -103,25 +107,31 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
     }
 
 
-    // paso 2 del registro: crea la cuenta en el servidor, guarda las asignaturas e inicia sesión
+    // paso 2 del registro: crea la cuenta en el servidor, guarda las asignaturas e inicia sesión.
+    // El estudiante necesita código de sección; el docente no.
     fun registrar(
         alias: String,
         password: String,
         repetir: String,
         codigoSeccion: String,
-        asignaturaIds: List<Int>
+        asignaturaIds: List<Int>,
+        rol: Rol = Rol.ESTUDIANTE
     ) {
-        if (!validarRegistro(alias, password, repetir) || codigoSeccion.isBlank() || asignaturaIds.isEmpty()) {
+        val faltaSeccion = rol == Rol.ESTUDIANTE && codigoSeccion.isBlank()
+        if (!validarRegistro(alias, password, repetir) || faltaSeccion || asignaturaIds.isEmpty()) {
             _ui.value = AuthUiState(error = "Revisa los datos ingresados")
             return
         }
-        if (!validarAliasPorRol(alias, Rol.ESTUDIANTE)) {
-            _ui.value = AuthUiState(error = "El prefijo Docente_ es solo para docentes")
+        if (!validarAliasPorRol(alias, rol)) {
+            _ui.value = AuthUiState(
+                error = if (rol == Rol.DOCENTE) "El alias de docente debe ser Docente_[nombre]"
+                else "El prefijo Docente_ es solo para docentes"
+            )
             return
         }
         viewModelScope.launch {
             _ui.value = AuthUiState(cargando = true)
-            when (val resultado = repo.registrar(alias, password, codigoSeccion, asignaturaIds)) {
+            when (val resultado = repo.registrar(alias, password, codigoSeccion, asignaturaIds, rol)) {
                 is ResultadoRegistro.Exito -> {
                     sesion.iniciar(resultado.usuarioId)   // el registro inicia sesión automáticamente
                     _ui.value = AuthUiState()
@@ -135,6 +145,15 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
                 ResultadoRegistro.ErrorServidor ->
                     _ui.value = AuthUiState(error = "El servidor respondió con un error. Inténtalo más tarde")
             }
+        }
+    }
+
+    // el usuario activo (docente) se inscribe en las asignaturas elegidas, aunque ya tenga cuenta
+    fun guardarAsignaturas(asignaturaIds: List<Int>) {
+        val id = (estadoSesion.value as? EstadoSesion.ConSesion)?.usuarioId ?: return
+        viewModelScope.launch {
+            repo.guardarAsignaturas(id, asignaturaIds)
+            refrescoAsignaturas.value += 1
         }
     }
 
