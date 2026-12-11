@@ -6,14 +6,17 @@ import com.example.caso_semestral.data.local.DocumentoDao
 import com.example.caso_semestral.data.local.DocumentoEntity
 import com.example.caso_semestral.data.remote.ArchivoDto
 import com.example.caso_semestral.data.remote.EsfocarApi
+import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
+import io.mockk.just
 import io.mockk.mockk
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -21,6 +24,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import retrofit2.Response
 import java.io.File
+import java.io.IOException
 
 class MaterialAlumnoRepositoryTest {
 
@@ -33,8 +37,11 @@ class MaterialAlumnoRepositoryTest {
 
     private fun archivo(id: Long = 12L) = ArchivoDto(id, 3L, "apunte.pdf", "application/pdf", 9L, "")
 
-    private fun doc(id: Int, nombre: String, ruta: String) =
-        DocumentoEntity(id = id, usuarioId = 5, nombre = nombre, rutaInterna = ruta, mime = "application/pdf", tamanoBytes = 1)
+    private fun doc(id: Int, nombre: String, ruta: String, asignaturaId: Int = 0) =
+        DocumentoEntity(
+            id = id, usuarioId = 5, nombre = nombre, rutaInterna = ruta, mime = "application/pdf",
+            tamanoBytes = 1, asignaturaId = asignaturaId
+        )
 
     @Before fun setUp() {
         every { ctx.applicationContext } returns ctx
@@ -101,6 +108,75 @@ class MaterialAlumnoRepositoryTest {
         val r = repo.descargar(5, "ana", archivo())
 
         assertEquals(ResultadoQuiz.Fallo("Material no encontrado"), r)
+        coVerify(exactly = 0) { dao.insertar(any()) }
+    }
+
+    // ---------- sincronizarPropio (docente) ----------
+    @Test fun `sincronizarPropio baja lo que esta en el servidor y falta en el telefono`() = runTest {
+        coEvery { api.miMaterial("ana") } returns Response.success(listOf(archivo(21)))
+        every { dao.listar(5) } returns flowOf(emptyList())
+        coEvery { api.descargarMaterial(21L, "ana") } returns Response.success("contenido".toResponseBody(null))
+        coEvery { dao.insertar(any()) } returns 9L
+
+        val r = repo.sincronizarPropio(5, "ana")
+
+        assertEquals(ResultadoQuiz.Exito(1), r)
+        assertTrue(File(tmp.root, "documentos/5/m21_apunte.pdf").exists())
+    }
+
+    @Test fun `sincronizarPropio no vuelve a bajar lo que el docente subio desde este telefono`() = runTest {
+        val propio = tmp.newFile("abc_apunte.pdf")
+        coEvery { api.miMaterial("ana") } returns Response.success(listOf(archivo(21)))
+        every { dao.listar(5) } returns flowOf(listOf(doc(4, "abc_apunte.pdf", propio.absolutePath, asignaturaId = 3)))
+
+        val r = repo.sincronizarPropio(5, "ana")
+
+        assertEquals(ResultadoQuiz.Exito(0), r)
+        coVerify(exactly = 0) { api.descargarMaterial(any(), any()) }
+    }
+
+    @Test fun `sincronizarPropio quita lo que vino del servidor y ya no existe alli`() = runTest {
+        val viejo = tmp.newFile("m30_viejo.pdf")
+        val soloLocal = tmp.newFile("xyz_pendiente.pdf")
+        coEvery { api.miMaterial("ana") } returns Response.success(emptyList())
+        every { dao.listar(5) } returns flowOf(
+            listOf(
+                doc(7, "m30_viejo.pdf", viejo.absolutePath, asignaturaId = 3),
+                doc(8, "xyz_pendiente.pdf", soloLocal.absolutePath, asignaturaId = 3)
+            )
+        )
+        coEvery { dao.eliminar(any()) } just Runs
+
+        val r = repo.sincronizarPropio(5, "ana")
+
+        assertEquals(ResultadoQuiz.Exito(0), r)
+        assertFalse(viejo.exists())
+        assertTrue(soloLocal.exists())
+        coVerify(exactly = 1) { dao.eliminar(match { it.id == 7 }) }
+    }
+
+    @Test fun `sincronizarPropio vuelve a bajar un archivo del servidor cuyo archivo local se perdio`() = runTest {
+        coEvery { api.miMaterial("ana") } returns Response.success(listOf(archivo(21)))
+        every { dao.listar(5) } returns flowOf(
+            listOf(doc(7, "m21_apunte.pdf", File(tmp.root, "no-existe").absolutePath, asignaturaId = 3))
+        )
+        coEvery { dao.eliminar(any()) } just Runs
+        coEvery { api.descargarMaterial(21L, "ana") } returns Response.success("contenido".toResponseBody(null))
+        coEvery { dao.insertar(any()) } returns 9L
+
+        val r = repo.sincronizarPropio(5, "ana")
+
+        assertEquals(ResultadoQuiz.Exito(1), r)
+        coVerify { dao.eliminar(match { it.id == 7 }) }
+    }
+
+    @Test fun `sincronizarPropio no cambia nada si no hay conexion`() = runTest {
+        coEvery { api.miMaterial("ana") } throws IOException()
+
+        val r = repo.sincronizarPropio(5, "ana")
+
+        assertTrue(r is ResultadoQuiz.Fallo)
+        coVerify(exactly = 0) { dao.eliminar(any()) }
         coVerify(exactly = 0) { dao.insertar(any()) }
     }
 }

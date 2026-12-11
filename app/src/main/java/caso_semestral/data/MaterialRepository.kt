@@ -15,6 +15,14 @@ import okhttp3.RequestBody.Companion.asRequestBody
 import java.io.File
 import java.io.IOException
 
+// Un documento descargado del servidor se guarda con el nombre "m<idServidor>_<archivo>".
+// Devuelve ese id, o null si el documento lo subió el propio usuario desde este teléfono.
+internal fun idServidorDe(doc: DocumentoEntity): Long? {
+    val prefijo = doc.nombre.substringBefore("_", "")
+    if (!prefijo.startsWith("m")) return null
+    return prefijo.drop(1).toLongOrNull()
+}
+
 // ---------- Docente: sube su material al servidor y lo retira ----------
 class MaterialDocenteRepository(private val api: EsfocarApi = ClienteApi.api) {
 
@@ -47,6 +55,7 @@ class MaterialDocenteRepository(private val api: EsfocarApi = ClienteApi.api) {
 }
 
 // ---------- Alumno: lista y descarga el material de sus asignaturas ----------
+// (el docente también la usa para recuperar su propio material en otro teléfono)
 class MaterialAlumnoRepository(
     context: Context,
     private val documentoDao: DocumentoDao,
@@ -70,11 +79,48 @@ class MaterialAlumnoRepository(
     suspend fun descargados(usuarioId: Int): Map<Long, Int> =
         documentoDao.listar(usuarioId).first()
             .filter { File(it.rutaInterna).exists() }
-            .mapNotNull { doc ->
-                val idServidor = doc.nombre.substringBefore("_").removePrefix("m").toLongOrNull()
-                if (idServidor == null) null else idServidor to doc.id
-            }
+            .mapNotNull { doc -> idServidorDe(doc)?.let { idServidor -> idServidor to doc.id } }
             .toMap()
+
+    // Docente: deja en el teléfono todo lo que subió, aunque lo haya subido desde otro dispositivo.
+    // - baja lo que está en el servidor y falta aquí
+    // - quita lo que vino del servidor y ya no existe allí (o cuyo archivo se perdió)
+    // - no toca lo que el docente guardó solo en este teléfono
+    // Devuelve cuántos archivos se bajaron; si no hay conexión no cambia nada.
+    suspend fun sincronizarPropio(usuarioId: Int, alias: String): ResultadoQuiz<Int> {
+        val remotos = when (val r = llamarApi { api.miMaterial(alias) }) {
+            is ResultadoQuiz.Exito -> r.dato
+            is ResultadoQuiz.Fallo -> return r
+        }
+        val idsRemotos = remotos.map { it.id }.toSet()
+        val locales = documentoDao.listar(usuarioId).first()
+
+        val obsoletos = locales.filter { doc ->
+            val idServidor = idServidorDe(doc)
+            idServidor != null && (idServidor !in idsRemotos || !File(doc.rutaInterna).exists())
+        }
+        obsoletos.forEach {
+            File(it.rutaInterna).delete()
+            documentoDao.eliminar(it)
+        }
+        val vigentes = locales - obsoletos.toSet()
+
+        // ya está aquí si hay un archivo con el mismo nombre en la misma asignatura
+        // (sirve tanto para lo bajado del servidor como para lo subido desde este teléfono)
+        val faltantes = remotos.filter { remoto ->
+            vigentes.none {
+                it.asignaturaId == remoto.asignaturaId.toInt() &&
+                        it.nombre.substringAfter("_") == remoto.nombre &&
+                        File(it.rutaInterna).exists()
+            }
+        }
+
+        var bajados = 0
+        for (archivo in faltantes) {
+            if (descargar(usuarioId, alias, archivo) is ResultadoQuiz.Exito) bajados++
+        }
+        return ResultadoQuiz.Exito(bajados)
+    }
 
     // baja el archivo y lo registra como documento local; devuelve el id local para abrirlo en el visor
     suspend fun descargar(usuarioId: Int, alias: String, archivo: ArchivoDto): ResultadoQuiz<Int> =

@@ -5,11 +5,13 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.caso_semestral.data.DocumentoRepository
+import com.example.caso_semestral.data.MaterialAlumnoRepository
 import com.example.caso_semestral.data.MaterialDocenteRepository
 import com.example.caso_semestral.data.ResultadoQuiz
 import com.example.caso_semestral.data.local.AppDatabase
 import com.example.caso_semestral.data.local.DocumentoEntity
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -26,6 +28,7 @@ class DocumentosViewModel(app: Application) : AndroidViewModel(app) {
     private val db = AppDatabase.obtener(app)
     private val repo = DocumentoRepository(app, db.documentoDao())
     private val materialRepo = MaterialDocenteRepository()
+    private val descargasRepo = MaterialAlumnoRepository(app, db.documentoDao())
 
     // se asigna al iniciar sesión; la lista se recalcula sola si cambia
     private val usuarioId = MutableStateFlow<Int?>(null)
@@ -44,9 +47,28 @@ class DocumentosViewModel(app: Application) : AndroidViewModel(app) {
     private val _ocupado = MutableStateFlow(false)
     val ocupado: StateFlow<Boolean> = _ocupado.asStateFlow()
 
+    private var sincronizacion: Job? = null
+
     fun establecerUsuario(id: Int?) {
         usuarioId.value = id
         if (id == null) _seleccionado.value = null   // al cerrar sesión se limpia todo
+    }
+
+    // Docente: recupera del servidor el material que subió desde otro teléfono.
+    // Sin conexión no pasa nada: se queda con lo que ya tiene.
+    fun sincronizarMaterialDocente() {
+        val id = usuarioId.value ?: return
+        if (sincronizacion?.isActive == true) return
+        sincronizacion = viewModelScope.launch {
+            val usuario = db.usuarioDao().buscarPorId(id) ?: return@launch
+            if (usuario.rol != "DOCENTE") return@launch
+            _ocupado.value = true
+            val resultado = descargasRepo.sincronizarPropio(id, usuario.alias)
+            _ocupado.value = false
+            if (resultado is ResultadoQuiz.Exito && resultado.dato > 0) {
+                _mensaje.value = "Se recuperó tu material desde el servidor"
+            }
+        }
     }
 
     fun cargar(uri: Uri, asignaturaId: Int = 0) {
