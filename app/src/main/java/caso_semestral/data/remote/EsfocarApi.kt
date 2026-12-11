@@ -39,6 +39,9 @@ data class AsignaturaResponse(
     val descripcion: String?
 )
 
+// asignaturas que cursa el alumno o imparte el docente (se guardan en el servidor)
+data class AsignaturasUsuarioRequest(val asignaturaIds: List<Long>)
+
 // el backend responde {"error": "mensaje"} cuando algo falla
 data class ErrorResponse(val error: String?)
 
@@ -156,6 +159,16 @@ interface EsfocarApi {
     @GET("asignaturas")
     suspend fun asignaturas(): Response<List<AsignaturaResponse>>
 
+    // ----- asignaturas del usuario (cursa / imparte) -----
+    @GET("usuario/asignaturas")
+    suspend fun asignaturasDeUsuario(@Query("alias") alias: String): Response<List<AsignaturaResponse>>
+
+    @PUT("usuario/asignaturas")
+    suspend fun guardarAsignaturasUsuario(
+        @Query("alias") alias: String,
+        @Body cuerpo: AsignaturasUsuarioRequest
+    ): Response<List<AsignaturaResponse>>
+
     // ----- quizzes del docente -----
     @GET("quizzes/mios")
     suspend fun misQuizzes(@Query("alias") alias: String): Response<List<QuizResumenDto>>
@@ -191,6 +204,10 @@ interface EsfocarApi {
     // ----- material -----
     @GET("asignaturas/{id}/material")
     suspend fun materialDeAsignatura(@Path("id") id: Long, @Query("alias") alias: String): Response<List<ArchivoDto>>
+
+    // todo lo que subió el docente, en todas sus asignaturas
+    @GET("material/mios")
+    suspend fun miMaterial(@Query("alias") alias: String): Response<List<ArchivoDto>>
 
     @Multipart
     @POST("material")

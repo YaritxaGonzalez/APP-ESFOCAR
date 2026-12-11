@@ -4,6 +4,7 @@ import com.example.caso_semestral.data.local.UsuarioAsignaturaDao
 import com.example.caso_semestral.data.local.UsuarioAsignaturaEntity
 import com.example.caso_semestral.data.local.UsuarioDao
 import com.example.caso_semestral.data.local.UsuarioEntity
+import com.example.caso_semestral.data.remote.AsignaturasUsuarioRequest
 import com.example.caso_semestral.data.remote.ClienteApi
 import com.example.caso_semestral.data.remote.ErrorResponse
 import com.example.caso_semestral.data.remote.EsfocarApi
@@ -12,6 +13,7 @@ import com.example.caso_semestral.data.remote.RegistroRequest
 import com.example.caso_semestral.model.Asignatura
 import com.example.caso_semestral.model.Rol
 import com.google.gson.Gson
+import com.google.gson.JsonParseException
 import retrofit2.Response
 import java.io.IOException
 
@@ -41,7 +43,8 @@ class AuthRepository(
 
     // registro contra el backend (POST /api/auth/registro): la cuenta nace en el servidor
     // como ESTUDIANTE o DOCENTE según el rol elegido.
-    // Las asignaturas elegidas (cursa / imparte) se guardan en el teléfono (el backend aún no las maneja).
+    // Las asignaturas elegidas (cursa / imparte) se guardan en el teléfono y también en el servidor,
+    // para que la cuenta las vea igual desde cualquier dispositivo.
     suspend fun registrar(
         alias: String,
         password: String,
@@ -65,9 +68,9 @@ class AuthRepository(
         if (!respuesta.isSuccessful || usuario == null) return ResultadoRegistro.ErrorServidor
 
         val usuarioId = usuarioLocal(usuario.alias, usuario.rol)
-        asignaturaDao.insertar(
-            asignaturaIds.distinct().map { UsuarioAsignaturaEntity(usuarioId, it) }
-        )
+        val ids = asignaturaIds.distinct()
+        asignaturaDao.insertar(ids.map { UsuarioAsignaturaEntity(usuarioId, it) })
+        subirAsignaturas(usuario.alias, ids)   // si no hay red, se sincroniza en el próximo inicio de sesión
         return ResultadoRegistro.Exito(usuarioId)
     }
 
@@ -85,7 +88,9 @@ class AuthRepository(
 
         if (Rol.entries.none { it.name == usuario.rol }) return ResultadoLogin.RolNoSoportado
 
-        return ResultadoLogin.Exito(usuarioLocal(usuario.alias, usuario.rol))
+        val usuarioId = usuarioLocal(usuario.alias, usuario.rol)
+        sincronizarAsignaturas(usuario.alias, usuarioId)
+        return ResultadoLogin.Exito(usuarioId)
     }
 
     // lee el {"error": "..."} que manda el backend
@@ -117,16 +122,54 @@ class AuthRepository(
         return runCatching { Rol.valueOf(texto) }.getOrDefault(Rol.ESTUDIANTE)
     }
 
-    // inscribe al usuario (docente ya registrado) en las asignaturas elegidas; reemplaza las anteriores
-    suspend fun guardarAsignaturas(usuarioId: Int, asignaturaIds: List<Int>) {
-        asignaturaDao.reemplazar(
-            usuarioId,
-            asignaturaIds.distinct().map { UsuarioAsignaturaEntity(usuarioId, it) }
-        )
+    // inscribe al usuario en las asignaturas elegidas; reemplaza las anteriores.
+    // Se guarda siempre en el teléfono; devuelve true si además llegó al servidor.
+    suspend fun guardarAsignaturas(usuarioId: Int, asignaturaIds: List<Int>): Boolean {
+        val ids = asignaturaIds.distinct()
+        asignaturaDao.reemplazar(usuarioId, ids.map { UsuarioAsignaturaEntity(usuarioId, it) })
+        val alias = usuarioDao.buscarPorId(usuarioId)?.alias ?: return false
+        return subirAsignaturas(alias, ids) != null
     }
 
     suspend fun obtenerAsignaturas(usuarioId: Int): List<Asignatura> {
         val ids = asignaturaDao.idsDe(usuarioId)
         return CatalogoAsignaturas.todas().filter { it.id in ids }
     }
+
+    // ---------- sincronización con el servidor ----------
+
+    // El servidor manda: si tiene asignaturas, el teléfono las copia.
+    // Si el servidor está vacío (cuenta anterior a esta versión) y el teléfono tiene, se suben.
+    // Sin conexión no se toca nada.
+    private suspend fun sincronizarAsignaturas(alias: String, usuarioId: Int) {
+        val remotas = bajarAsignaturas(alias) ?: return
+        if (remotas.isNotEmpty()) {
+            asignaturaDao.reemplazar(usuarioId, remotas.map { UsuarioAsignaturaEntity(usuarioId, it) })
+        } else {
+            val locales = asignaturaDao.idsDe(usuarioId)
+            if (locales.isNotEmpty()) subirAsignaturas(alias, locales)
+        }
+    }
+
+    // null = no se pudo (sin red o error del servidor)
+    private suspend fun bajarAsignaturas(alias: String): List<Int>? =
+        try {
+            val r = api.asignaturasDeUsuario(alias)
+            if (r.isSuccessful) r.body()?.map { it.id.toInt() } else null
+        } catch (e: IOException) {
+            null
+        } catch (e: JsonParseException) {
+            null
+        }
+
+    // devuelve la lista que quedó en el servidor, o null si no se pudo guardar
+    private suspend fun subirAsignaturas(alias: String, ids: List<Int>): List<Int>? =
+        try {
+            val r = api.guardarAsignaturasUsuario(alias, AsignaturasUsuarioRequest(ids.map { it.toLong() }))
+            if (r.isSuccessful) r.body()?.map { it.id.toInt() } else null
+        } catch (e: IOException) {
+            null
+        } catch (e: JsonParseException) {
+            null
+        }
 }
