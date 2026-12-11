@@ -19,12 +19,17 @@ data class Usuario(
 class UsuarioRepository(private val jdbc: JdbcTemplate) {
 
     private val mapper = RowMapper { rs, _ ->
+        val id = rs.getLong("id")
+        val alias = rs.getString("alias")
+        val hash = rs.getString("password_hash")
+        val rol = rs.getString("rol")
+        // seccion_id se lee al final: wasNull() siempre se refiere a la ÚLTIMA columna leída
         val seccion = rs.getLong("seccion_id")
         Usuario(
-            id = rs.getLong("id"),
-            alias = rs.getString("alias"),
-            passwordHash = rs.getString("password_hash"),
-            rol = rs.getString("rol"),
+            id = id,
+            alias = alias,
+            passwordHash = hash,
+            rol = rol,
             seccionId = if (rs.wasNull()) null else seccion
         )
     }
