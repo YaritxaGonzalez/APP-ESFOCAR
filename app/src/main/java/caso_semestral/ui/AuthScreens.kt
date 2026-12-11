@@ -1,27 +1,36 @@
 package com.example.caso_semestral.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.clickable
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.example.caso_semestral.ColorDocente
 import com.example.caso_semestral.VerdeInstitucional
-import com.example.caso_semestral.data.CatalogoAsignaturas
+import com.example.caso_semestral.errorAlias
+import com.example.caso_semestral.errorAliasLogin
+import com.example.caso_semestral.errorAsignaturas
+import com.example.caso_semestral.errorCodigoSeccion
+import com.example.caso_semestral.errorPassword
+import com.example.caso_semestral.errorPasswordLogin
+import com.example.caso_semestral.errorRepetir
 import com.example.caso_semestral.model.Rol
-import com.example.caso_semestral.validarAliasPorRol
-import com.example.caso_semestral.validarLogin
-import com.example.caso_semestral.validarRegistro
+import com.example.caso_semestral.registroPaso1Valido
 import com.example.caso_semestral.viewmodel.AuthViewModel
 
 @Composable
@@ -29,15 +38,22 @@ fun LoginScreen(vm: AuthViewModel, rol: Rol, onIrARegistro: () -> Unit, onVolver
     val ui by vm.ui.collectAsState()
     var alias by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var intento by remember { mutableStateOf(false) }   // se pulsó "Entrar" con datos inválidos
 
     // el rol viene de la pantalla de bienvenida: define el color y qué alias se aceptan
     val esDocente = rol == Rol.DOCENTE
     val color = if (esDocente) ColorDocente else VerdeInstitucional
-    val aliasOk = esDocente || validarAliasPorRol(alias, rol)
-    val errorRol: String? = when {
-        alias.isBlank() || aliasOk -> null
-        esDocente -> "Los docentes ingresan con un alias Docente_[nombre]"
-        else -> "Ese alias es de docente: vuelve atrás e ingresa como docente"
+
+    // las reglas viven en Validaciones.kt; aquí solo se muestran
+    val errorAlias = errorAliasLogin(alias, rol)
+    val errorPassword = errorPasswordLogin(password)
+
+    val entrar: () -> Unit = {
+        if (errorAlias == null && errorPassword == null) {
+            vm.iniciarSesion(alias, password)
+        } else {
+            intento = true
+        }
     }
 
     LaunchedEffect(Unit) { vm.limpiarError() }
@@ -51,28 +67,30 @@ fun LoginScreen(vm: AuthViewModel, rol: Rol, onIrARegistro: () -> Unit, onVolver
 
         Aparece {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(
-                    value = alias,
-                    onValueChange = { alias = it; vm.limpiarError() },
-                    label = { Text("Usuario") },
-                    singleLine = true,
-                    isError = ui.error != null || errorRol != null,
-                    supportingText = { MensajeAnimado(errorRol) },
-                    modifier = Modifier.fillMaxWidth()
+                CampoFormulario(
+                    valor = alias,
+                    onCambio = { alias = it; vm.limpiarError() },
+                    etiqueta = "Usuario",
+                    icono = Icons.Default.Person,
+                    error = errorAlias,
+                    mostrarErrorYa = intento,
+                    marcarError = ui.error != null
                 )
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it; vm.limpiarError() },
-                    label = { Text("Contraseña") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
-                    isError = ui.error != null,
-                    supportingText = { MensajeAnimado(ui.error) },
-                    modifier = Modifier.fillMaxWidth()
+                CampoFormulario(
+                    valor = password,
+                    onCambio = { password = it; vm.limpiarError() },
+                    etiqueta = "Contraseña",
+                    icono = Icons.Default.Lock,
+                    error = errorPassword,
+                    esContrasena = true,
+                    mostrarErrorYa = intento,
+                    errorExterno = ui.error,
+                    accion = ImeAction.Done,
+                    alAceptar = entrar
                 )
                 Button(
-                    onClick = { vm.iniciarSesion(alias, password) },
-                    enabled = validarLogin(alias, password) && aliasOk && !ui.cargando,
+                    onClick = entrar,
+                    enabled = !ui.cargando,
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(containerColor = color)
                 ) {
@@ -98,7 +116,7 @@ fun LoginScreen(vm: AuthViewModel, rol: Rol, onIrARegistro: () -> Unit, onVolver
 
 // Registro en 2 pasos (estudiante y docente):
 //   Paso 1: alias, contraseña y, solo para el estudiante, el código de sección
-//   Paso 2: asignaturas que cursa el estudiante o que imparte el docente (se guardan en el teléfono)
+//   Paso 2: asignaturas que cursa el estudiante o que imparte el docente (se guardan en el servidor)
 @Composable
 fun RegistroScreen(vm: AuthViewModel, rolInicial: Rol = Rol.ESTUDIANTE, onVolver: () -> Unit) {
     val ui by vm.ui.collectAsState()
@@ -108,6 +126,8 @@ fun RegistroScreen(vm: AuthViewModel, rolInicial: Rol = Rol.ESTUDIANTE, onVolver
     var codigoSeccion by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var repetir by remember { mutableStateOf("") }
+    var intento by remember { mutableStateOf(false) }               // se pulsó "Continuar" con datos inválidos
+    var intentoAsignaturas by remember { mutableStateOf(false) }    // se pulsó registrar sin asignaturas
     val marcadas = remember { mutableStateListOf<Int>() }
     val asignaturas by vm.catalogo.collectAsState()
 
@@ -120,15 +140,11 @@ fun RegistroScreen(vm: AuthViewModel, rolInicial: Rol = Rol.ESTUDIANTE, onVolver
     BackHandler(enabled = paso == 2) { paso = 1 }
 
     if (paso == 1) {
-        val aliasMalo = alias.isNotEmpty() && alias.length < 4
-        val passMala = password.isNotEmpty() && password.length < 8
-        val repetirMalo = repetir.isNotEmpty() && repetir != password
-        val aliasOk = validarAliasPorRol(alias, rol)
-        val errorRol: String? = when {
-            alias.isEmpty() || aliasOk -> null
-            esDocente -> "El alias de docente debe ser Docente_[nombre] (ej. Docente_Maria)"
-            else -> "El prefijo Docente_ es solo para docentes"
-        }
+        // las reglas viven en Validaciones.kt; aquí solo se muestran
+        val errorAlias = errorAlias(alias, rol)
+        val errorPassword = errorPassword(password)
+        val errorRepetir = errorRepetir(password, repetir)
+        val errorCodigo = if (esDocente) null else errorCodigoSeccion(codigoSeccion)
 
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             EncabezadoLogo("Paso 1 de 2", "Crear cuenta", color)
@@ -149,58 +165,57 @@ fun RegistroScreen(vm: AuthViewModel, rolInicial: Rol = Rol.ESTUDIANTE, onVolver
                         )
                     }
 
-                    OutlinedTextField(
-                        value = alias,
-                        onValueChange = { alias = it; vm.limpiarError() },
-                        label = { Text(if (esDocente) "Alias (Docente_nombre)" else "Alias (mínimo 4 caracteres)") },
-                        singleLine = true,
-                        isError = aliasMalo || errorRol != null,
-                        supportingText = {
-                            MensajeAnimado(
-                                when {
-                                    errorRol != null -> errorRol
-                                    aliasMalo -> "Muy corto"
-                                    else -> null
-                                }
-                            )
-                        },
-                        modifier = Modifier.fillMaxWidth()
+                    CampoFormulario(
+                        valor = alias,
+                        onCambio = { alias = it; vm.limpiarError() },
+                        etiqueta = if (esDocente) "Alias (Docente_nombre)" else "Alias",
+                        icono = Icons.Default.Person,
+                        error = errorAlias,
+                        mostrarErrorYa = intento,
+                        ayuda = if (esDocente) "Ej. Docente_Maria" else "De 4 a 30 caracteres"
                     )
                     // el código de sección es solo para estudiantes
                     if (!esDocente) {
-                        OutlinedTextField(
-                            value = codigoSeccion,
-                            onValueChange = { codigoSeccion = it; vm.limpiarError() },
-                            label = { Text("Código de sección (ej. SEC-A-2026)") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
+                        CampoFormulario(
+                            valor = codigoSeccion,
+                            onCambio = { codigoSeccion = it; vm.limpiarError() },
+                            etiqueta = "Código de sección",
+                            icono = Icons.Default.Groups,
+                            error = errorCodigo,
+                            mostrarErrorYa = intento,
+                            ayuda = "Ej. SEC-A-2026"
                         )
                     }
-                    OutlinedTextField(
-                        value = password,
-                        onValueChange = { password = it },
-                        label = { Text("Contraseña (mínimo 8 caracteres)") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
-                        isError = passMala,
-                        supportingText = { MensajeAnimado(if (passMala) "Muy corta" else null) },
-                        modifier = Modifier.fillMaxWidth()
+                    CampoFormulario(
+                        valor = password,
+                        onCambio = { password = it },
+                        etiqueta = "Contraseña",
+                        icono = Icons.Default.Lock,
+                        error = errorPassword,
+                        esContrasena = true,
+                        mostrarErrorYa = intento,
+                        ayuda = "Mínimo 8 caracteres"
                     )
-                    OutlinedTextField(
-                        value = repetir,
-                        onValueChange = { repetir = it },
-                        label = { Text("Repetir contraseña") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
-                        isError = repetirMalo,
-                        supportingText = { MensajeAnimado(if (repetirMalo) "Las contraseñas no coinciden" else null) },
-                        modifier = Modifier.fillMaxWidth()
+                    CampoFormulario(
+                        valor = repetir,
+                        onCambio = { repetir = it },
+                        etiqueta = "Repetir contraseña",
+                        icono = Icons.Default.Lock,
+                        error = errorRepetir,
+                        esContrasena = true,
+                        mostrarErrorYa = intento,
+                        accion = ImeAction.Done,
+                        alAceptar = {
+                            if (registroPaso1Valido(alias, password, repetir, codigoSeccion, rol)) paso = 2
+                            else intento = true
+                        }
                     )
 
                     Button(
-                        onClick = { paso = 2 },
-                        enabled = validarRegistro(alias, password, repetir) && aliasOk &&
-                                (esDocente || codigoSeccion.isNotBlank()),
+                        onClick = {
+                            if (registroPaso1Valido(alias, password, repetir, codigoSeccion, rol)) paso = 2
+                            else intento = true
+                        },
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(containerColor = color)
                     ) {
@@ -213,6 +228,13 @@ fun RegistroScreen(vm: AuthViewModel, rolInicial: Rol = Rol.ESTUDIANTE, onVolver
             }
         }
     } else {
+        val errAsignaturas = errorAsignaturas(marcadas.toList())
+        val mostrarErrorAsignaturas = intentoAsignaturas && errAsignaturas != null
+        val colorAyuda by animateColorAsState(
+            if (mostrarErrorAsignaturas) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+            label = "colorAyudaAsignaturas"
+        )
+
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             EncabezadoLogo(
                 "Paso 2 de 2",
@@ -239,13 +261,33 @@ fun RegistroScreen(vm: AuthViewModel, rolInicial: Rol = Rol.ESTUDIANTE, onVolver
                         }
                     }
 
-                    Text("Elige al menos una asignatura.", style = MaterialTheme.typography.bodySmall)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (mostrarErrorAsignaturas) {
+                            Icon(
+                                Icons.Default.Error,
+                                contentDescription = "Falta elegir asignaturas",
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.padding(end = 8.dp).size(18.dp)
+                            )
+                        }
+                        Text(
+                            "Elige al menos una asignatura.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colorAyuda
+                        )
+                    }
 
                     MensajeAnimado(ui.error, color = MaterialTheme.colorScheme.error)
 
                     Button(
-                        onClick = { vm.registrar(alias, password, repetir, codigoSeccion, marcadas.toList(), rol) },
-                        enabled = marcadas.isNotEmpty() && !ui.cargando,
+                        onClick = {
+                            if (errAsignaturas == null) {
+                                vm.registrar(alias, password, repetir, codigoSeccion, marcadas.toList(), rol)
+                            } else {
+                                intentoAsignaturas = true
+                            }
+                        },
+                        enabled = !ui.cargando,
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(containerColor = color)
                     ) {
