@@ -157,6 +157,12 @@ private fun ContenidoApp(
         }
     }
 
+    // docente: recupera del servidor el material que subió desde otro teléfono
+    // (va después del efecto anterior, que es el que fija el usuario activo)
+    LaunchedEffect(usuarioId, esDocente) {
+        if (usuarioId != null && esDocente) docVm.sincronizarMaterialDocente()
+    }
+
     LaunchedEffect(mensaje) {
         mensaje?.let {
             snackbar.showSnackbar(it)
