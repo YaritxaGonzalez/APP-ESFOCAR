@@ -68,6 +68,13 @@ class ArchivosController(
         return repo.deAsignatura(asignaturaId)
     }
 
+    // todo lo que subió este docente, en todas sus asignaturas (se ve igual desde cualquier teléfono)
+    @GetMapping("/material/mios")
+    fun mios(@RequestParam("alias") alias: String): List<ArchivoResumen> {
+        val docente = usuarioConRol(alias, "DOCENTE")
+        return repo.deAutor(docente.id)
+    }
+
     @GetMapping("/material/{id}/archivo")
     fun descargar(
         @PathVariable("id") id: Long,

@@ -66,6 +66,13 @@ class ArchivosRepository(
             mapper, asignaturaId
         )
 
+    // todo lo que subió un docente, en todas sus asignaturas
+    fun deAutor(autorId: Long): List<ArchivoResumen> =
+        jdbc.query(
+            "$base WHERE d.autor_id = ? AND d.eliminado = 0 ORDER BY d.actualizado DESC",
+            mapper, autorId
+        )
+
     fun resumen(id: Long): ArchivoResumen? =
         jdbc.query("$base WHERE d.id = ?", mapper, id).firstOrNull()
 
