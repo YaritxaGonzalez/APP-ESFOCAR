@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.caso_semestral.data.DocumentoRepository
+import com.example.caso_semestral.data.DocumentoSyncRepository
 import com.example.caso_semestral.data.MaterialAlumnoRepository
 import com.example.caso_semestral.data.MaterialDocenteRepository
 import com.example.caso_semestral.data.ResultadoQuiz
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.File
@@ -29,12 +31,16 @@ class DocumentosViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = DocumentoRepository(app, db.documentoDao())
     private val materialRepo = MaterialDocenteRepository()
     private val descargasRepo = MaterialAlumnoRepository(app, db.documentoDao())
+    private val personales = DocumentoSyncRepository(app, db.documentoDao(), db.usuarioDao())
 
     // se asigna al iniciar sesión; la lista se recalcula sola si cambia
     private val usuarioId = MutableStateFlow<Int?>(null)
 
     val documentos: StateFlow<List<DocumentoEntity>> = usuarioId
-        .flatMapLatest { id -> if (id == null) flowOf(emptyList()) else repo.listar(id) }
+        .flatMapLatest { id ->
+            if (id == null) flowOf(emptyList())
+            else repo.listar(id).onStart { sincronizarPersonales(id) }
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val _seleccionado = MutableStateFlow<DocumentoEntity?>(null)
@@ -82,14 +88,17 @@ class DocumentosViewModel(app: Application) : AndroidViewModel(app) {
                 else -> publicarSiEsDocente(id, resultado)
             }
             _ocupado.value = false
+            if (resultado != null) sincronizarPersonales(id)
         }
     }
 
     fun eliminar(documento: DocumentoEntity) {
         viewModelScope.launch {
+            personales.registrarBorrado(documento)
             repo.eliminar(documento)
             if (_seleccionado.value?.id == documento.id) _seleccionado.value = null
             _mensaje.value = retirarDelServidor(documento) ?: "Documento eliminado"
+            sincronizarPersonales(documento.usuarioId)
         }
     }
 
@@ -100,6 +109,11 @@ class DocumentosViewModel(app: Application) : AndroidViewModel(app) {
 
     fun mensajeMostrado() {
         _mensaje.value = null
+    }
+
+    // un fallo al sincronizar nunca debe cerrar la app; se reintenta la próxima vez
+    private fun sincronizarPersonales(id: Int) {
+        viewModelScope.launch { runCatching { personales.sincronizar(id) } }
     }
 
     // si quien carga es docente, el archivo también se sube al servidor para que lo vean sus alumnos

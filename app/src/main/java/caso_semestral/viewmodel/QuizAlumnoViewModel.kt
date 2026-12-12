@@ -3,6 +3,7 @@ package com.example.caso_semestral.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.caso_semestral.data.MSG_SIN_CONEXION
 import com.example.caso_semestral.data.QuizEstudioRepository
 import com.example.caso_semestral.data.local.AppDatabase
 import com.example.caso_semestral.data.remote.IntentoResumenDto
@@ -58,9 +59,11 @@ class QuizAlumnoViewModel(app: Application) : AndroidViewModel(app) {
             // 2) se sincroniza y se vuelve a leer
             val error = repo.sincronizar(alias, asignaturaIds)
             val despues = repo.listaLocal(alias, asignaturaIds)
-            val aviso = if (error != null && despues.quizzes.isNotEmpty()) {
-                "$error Mostrando lo guardado en el teléfono."
-            } else error
+            val aviso = when {
+                error == null || despues.quizzes.isEmpty() -> error
+                error == MSG_SIN_CONEXION -> "Sin conexión. Estás viendo los quizzes guardados en el teléfono."
+                else -> "$error Mostrando lo guardado en el teléfono."
+            }
             _lista.value = EstadoListaAlumno(quizzes = despues.quizzes, mejor = despues.mejor, error = aviso)
         }
     }
