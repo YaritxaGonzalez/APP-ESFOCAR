@@ -1,9 +1,10 @@
 package com.example.caso_semestral.viewmodel
 
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.caso_semestral.data.QuizAlumnoRepository
-import com.example.caso_semestral.data.ResultadoQuiz
+import com.example.caso_semestral.data.QuizEstudioRepository
+import com.example.caso_semestral.data.local.AppDatabase
 import com.example.caso_semestral.data.remote.IntentoResumenDto
 import com.example.caso_semestral.data.remote.QuizAlumnoDto
 import com.example.caso_semestral.data.remote.QuizResumenDto
@@ -27,12 +28,14 @@ data class EstadoResolver(
     val indice: Int = 0,
     val enviando: Boolean = false,
     val error: String? = null,
-    val resultado: ResultadoIntentoDto? = null              // llega cuando el servidor corrige
+    val resultado: ResultadoIntentoDto? = null
 )
 
-class QuizAlumnoViewModel : ViewModel() {
+class QuizAlumnoViewModel(app: Application) : AndroidViewModel(app) {
 
-    private val repo = QuizAlumnoRepository()
+    private val repo = AppDatabase.obtener(app).let { db ->
+        QuizEstudioRepository(db.quizLocalDao(), db.usuarioDao())
+    }
 
     private val _lista = MutableStateFlow(EstadoListaAlumno())
     val lista: StateFlow<EstadoListaAlumno> = _lista.asStateFlow()
@@ -48,39 +51,31 @@ class QuizAlumnoViewModel : ViewModel() {
             return
         }
         viewModelScope.launch {
-            _lista.value = _lista.value.copy(cargando = true, error = null)
-            val quizzes = repo.quizzesDe(asignaturaIds)
-            val intentos = repo.intentos(alias)
-            when (quizzes) {
-                is ResultadoQuiz.Fallo -> _lista.value = _lista.value.copy(cargando = false, error = quizzes.mensaje)
-                is ResultadoQuiz.Exito -> {
-                    val intentosLista = when (intentos) {
-                        is ResultadoQuiz.Exito -> intentos.dato
-                        is ResultadoQuiz.Fallo -> emptyList()
-                    }
-                    val mejor = intentosLista
-                        .groupBy { it.quizId }
-                        .mapValues { (_, grupo) -> grupo.maxBy { it.aciertos } }
-                    _lista.value = EstadoListaAlumno(quizzes = quizzes.dato, mejor = mejor)
-                }
-            }
+            // 1) lo guardado se muestra de inmediato
+            val antes = repo.listaLocal(alias, asignaturaIds)
+            _lista.value = EstadoListaAlumno(cargando = true, quizzes = antes.quizzes, mejor = antes.mejor)
+
+            // 2) se sincroniza y se vuelve a leer
+            val error = repo.sincronizar(alias, asignaturaIds)
+            val despues = repo.listaLocal(alias, asignaturaIds)
+            val aviso = if (error != null && despues.quizzes.isNotEmpty()) {
+                "$error Mostrando lo guardado en el teléfono."
+            } else error
+            _lista.value = EstadoListaAlumno(quizzes = despues.quizzes, mejor = despues.mejor, error = aviso)
         }
     }
 
     // ---------- responder ----------
 
-    // empieza un intento nuevo: el estado se reinicia en el acto, antes de abrir la pantalla
     fun abrir(quizId: Long) {
         _resolver.value = EstadoResolver(cargando = true)
         viewModelScope.launch {
-            when (val r = repo.cargar(quizId)) {
-                is ResultadoQuiz.Exito -> _resolver.value = EstadoResolver(quiz = r.dato)
-                is ResultadoQuiz.Fallo -> _resolver.value = EstadoResolver(error = r.mensaje)
-            }
+            val quiz = repo.quiz(quizId)
+            _resolver.value = if (quiz != null) EstadoResolver(quiz = quiz)
+            else EstadoResolver(error = "Este quiz no está guardado en el teléfono. Conéctate y vuelve a abrir la lista.")
         }
     }
 
-    // por si la pantalla se abre sin pasar por la lista (ej. el sistema recreó la app)
     fun asegurar(quizId: Long) {
         val e = _resolver.value
         if (e.quiz?.id != quizId && !e.cargando && e.error == null) abrir(quizId)
@@ -101,10 +96,12 @@ class QuizAlumnoViewModel : ViewModel() {
         if (e.enviando) return
         _resolver.value = e.copy(enviando = true, error = null)
         viewModelScope.launch {
-            val elegidas: Map<Long, Long?> = quiz.preguntas.associate { it.id to e.elegidas[it.id] }
-            when (val r = repo.enviar(alias, quiz.id, elegidas)) {
-                is ResultadoQuiz.Exito -> _resolver.value = _resolver.value.copy(enviando = false, resultado = r.dato)
-                is ResultadoQuiz.Fallo -> _resolver.value = _resolver.value.copy(enviando = false, error = r.mensaje)
+            val resultado = repo.responder(alias, quiz.id, e.elegidas)
+            if (resultado == null) {
+                _resolver.value = _resolver.value.copy(enviando = false, error = "No se pudo guardar tu intento.")
+            } else {
+                _resolver.value = _resolver.value.copy(enviando = false, resultado = resultado)
+                repo.sincronizarIntentos(alias)   // si no hay red, queda pendiente
             }
         }
     }
