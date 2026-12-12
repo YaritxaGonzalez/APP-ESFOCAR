@@ -24,17 +24,57 @@ data class QuizForm(
     val preguntas: List<PreguntaForm> = listOf(PreguntaForm())
 )
 
-// Devuelve el primer error del formulario, o null si está todo bien
+// ---------- Errores por campo ----------
+// null = el campo está bien; si no, el mensaje que se muestra bajo ese campo.
+const val TITULO_QUIZ_MIN = 3
+
+data class ErroresPregunta(
+    val enunciado: String? = null,
+    val opciones: List<String?> = emptyList(),   // un mensaje por alternativa (null = bien)
+    val alternativas: String? = null,            // problema general: menos de 2 alternativas
+    val correcta: String? = null
+) {
+    val hayErrores: Boolean
+        get() = enunciado != null || alternativas != null || correcta != null || opciones.any { it != null }
+}
+
+data class ErroresQuiz(
+    val titulo: String? = null,
+    val asignatura: String? = null,
+    val sinPreguntas: String? = null,
+    val preguntas: List<ErroresPregunta> = emptyList()
+) {
+    val hayErrores: Boolean
+        get() = titulo != null || asignatura != null || sinPreguntas != null || preguntas.any { it.hayErrores }
+}
+
+// Todas las reglas del formulario, campo por campo. La pantalla solo muestra el resultado.
+fun erroresQuizForm(q: QuizForm): ErroresQuiz = ErroresQuiz(
+    titulo = if (q.titulo.trim().length < TITULO_QUIZ_MIN) "Mínimo $TITULO_QUIZ_MIN caracteres" else null,
+    asignatura = if (q.asignaturaId == null) "Elige la asignatura del quiz" else null,
+    sinPreguntas = if (q.preguntas.isEmpty()) "Agrega al menos una pregunta" else null,
+    preguntas = q.preguntas.map { p ->
+        ErroresPregunta(
+            enunciado = if (p.enunciado.isBlank()) "Escribe el enunciado" else null,
+            opciones = p.opciones.map { if (it.texto.isBlank()) "Escribe el texto de la alternativa" else null },
+            alternativas = if (p.opciones.size < 2) "Necesita al menos 2 alternativas" else null,
+            correcta = if (p.correcta !in p.opciones.indices) "Marca la alternativa correcta" else null
+        )
+    }
+)
+
+// Devuelve el primer error del formulario (con el texto largo), o null si está todo bien
 fun validarQuizForm(q: QuizForm): String? {
-    if (q.titulo.trim().length < 3) return "El título debe tener al menos 3 caracteres"
-    if (q.asignaturaId == null) return "Elige la asignatura del quiz"
-    if (q.preguntas.isEmpty()) return "Agrega al menos una pregunta"
-    q.preguntas.forEachIndexed { i, p ->
+    val e = erroresQuizForm(q)
+    if (e.titulo != null) return "El título debe tener al menos $TITULO_QUIZ_MIN caracteres"
+    if (e.asignatura != null) return "Elige la asignatura del quiz"
+    if (e.sinPreguntas != null) return "Agrega al menos una pregunta"
+    e.preguntas.forEachIndexed { i, p ->
         val n = i + 1
-        if (p.enunciado.isBlank()) return "Pregunta $n: escribe el enunciado"
-        if (p.opciones.size < 2) return "Pregunta $n: necesita al menos 2 alternativas"
-        if (p.opciones.any { it.texto.isBlank() }) return "Pregunta $n: todas las alternativas deben tener texto"
-        if (p.correcta !in p.opciones.indices) return "Pregunta $n: marca la alternativa correcta"
+        if (p.enunciado != null) return "Pregunta $n: escribe el enunciado"
+        if (p.alternativas != null) return "Pregunta $n: necesita al menos 2 alternativas"
+        if (p.opciones.any { it != null }) return "Pregunta $n: todas las alternativas deben tener texto"
+        if (p.correcta != null) return "Pregunta $n: marca la alternativa correcta"
     }
     return null
 }

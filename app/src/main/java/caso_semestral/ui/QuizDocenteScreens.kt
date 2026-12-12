@@ -10,7 +10,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.filled.Quiz
+import androidx.compose.material.icons.filled.Title
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -25,6 +29,7 @@ import com.example.caso_semestral.data.CatalogoAsignaturas
 import com.example.caso_semestral.data.OpcionForm
 import com.example.caso_semestral.data.PreguntaForm
 import com.example.caso_semestral.data.QuizForm
+import com.example.caso_semestral.data.erroresQuizForm
 import com.example.caso_semestral.data.remote.QuizResumenDto
 import com.example.caso_semestral.viewmodel.QuizDocenteViewModel
 
@@ -184,6 +189,7 @@ fun QuizFormScreen(
     val estado by vm.formulario.collectAsState()
     val asignaturas by CatalogoAsignaturas.lista.collectAsState()
     var verPrevia by remember { mutableStateOf(false) }
+    var intento by remember { mutableStateOf(false) }     // se pulsó publicar: se muestran todos los errores
     val form = estado.form
     val cambiar: ((QuizForm) -> QuizForm) -> Unit = { f -> vm.cambiar(alias, f) }
 
@@ -203,6 +209,9 @@ fun QuizFormScreen(
         return
     }
 
+    // las reglas viven en QuizForm.kt; aquí solo se muestran
+    val errores = erroresQuizForm(form)
+
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -216,19 +225,23 @@ fun QuizFormScreen(
             }
         }
 
-        OutlinedTextField(
-            value = form.titulo,
-            onValueChange = { v -> cambiar { it.copy(titulo = v.take(150)) } },
-            label = { Text("Título del quiz") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
+        CampoFormulario(
+            valor = form.titulo,
+            onCambio = { v -> cambiar { it.copy(titulo = v.take(150)) } },
+            etiqueta = "Título del quiz",
+            icono = Icons.Default.Title,
+            error = errores.titulo,
+            mostrarErrorYa = intento,
+            ayuda = "Mínimo 3 caracteres"
         )
-        OutlinedTextField(
-            value = form.descripcion,
-            onValueChange = { v -> cambiar { it.copy(descripcion = v.take(300)) } },
-            label = { Text("Descripción (opcional)") },
-            minLines = 2,
-            modifier = Modifier.fillMaxWidth()
+        CampoFormulario(
+            valor = form.descripcion,
+            onCambio = { v -> cambiar { it.copy(descripcion = v.take(300)) } },
+            etiqueta = "Descripción (opcional)",
+            icono = Icons.Default.Description,
+            error = null,
+            multilinea = true,
+            mostrarCorrecto = false
         )
 
         Text("Asignatura", fontWeight = FontWeight.SemiBold)
@@ -242,6 +255,7 @@ fun QuizFormScreen(
                 )
             }
         }
+        AvisoError(if (intento) errores.asignatura else null)
 
         Text("Dificultad", fontWeight = FontWeight.SemiBold)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -256,6 +270,7 @@ fun QuizFormScreen(
 
         // ---------- preguntas ----------
         form.preguntas.forEachIndexed { i, p ->
+            val errPregunta = errores.preguntas.getOrNull(i)
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
@@ -270,12 +285,14 @@ fun QuizFormScreen(
                             }) { Icon(Icons.Default.Delete, contentDescription = "Eliminar pregunta") }
                         }
                     }
-                    OutlinedTextField(
-                        value = p.enunciado,
-                        onValueChange = { v -> cambiar { q -> q.conPregunta(i) { it.copy(enunciado = v.take(1000)) } } },
-                        label = { Text("Enunciado") },
-                        minLines = 2,
-                        modifier = Modifier.fillMaxWidth()
+                    CampoFormulario(
+                        valor = p.enunciado,
+                        onCambio = { v -> cambiar { q -> q.conPregunta(i) { it.copy(enunciado = v.take(1000)) } } },
+                        etiqueta = "Enunciado",
+                        icono = Icons.Default.Quiz,
+                        error = errPregunta?.enunciado,
+                        mostrarErrorYa = intento,
+                        multilinea = true
                     )
 
                     Text("Alternativas (marca la correcta)", style = MaterialTheme.typography.labelLarge)
@@ -285,13 +302,15 @@ fun QuizFormScreen(
                                 selected = p.correcta == j,
                                 onClick = { cambiar { q -> q.conPregunta(i) { it.copy(correcta = j) } } }
                             )
-                            OutlinedTextField(
-                                value = o.texto,
-                                onValueChange = { v ->
+                            CampoFormulario(
+                                valor = o.texto,
+                                onCambio = { v ->
                                     cambiar { q -> q.conPregunta(i) { pr -> pr.conOpcion(j) { it.copy(texto = v.take(500)) } } }
                                 },
-                                label = { Text("Alternativa ${j + 1}") },
-                                singleLine = true,
+                                etiqueta = "Alternativa ${j + 1}",
+                                icono = Icons.Default.Edit,
+                                error = errPregunta?.opciones?.getOrNull(j),
+                                mostrarErrorYa = intento,
                                 modifier = Modifier.weight(1f)
                             )
                             if (p.opciones.size > 2) {
@@ -302,31 +321,40 @@ fun QuizFormScreen(
                         }
                         // solo las incorrectas llevan explicación
                         if (p.correcta != j) {
-                            OutlinedTextField(
-                                value = o.explicacion,
-                                onValueChange = { v ->
+                            CampoFormulario(
+                                valor = o.explicacion,
+                                onCambio = { v ->
                                     cambiar { q -> q.conPregunta(i) { pr -> pr.conOpcion(j) { it.copy(explicacion = v.take(1000)) } } }
                                 },
-                                label = { Text("¿Por qué es incorrecta? (opcional)") },
-                                modifier = Modifier.fillMaxWidth().padding(start = 48.dp)
+                                etiqueta = "¿Por qué es incorrecta? (opcional)",
+                                icono = Icons.Default.Lightbulb,
+                                error = null,
+                                mostrarCorrecto = false,
+                                modifier = Modifier.padding(start = 48.dp)
                             )
                         }
                     }
+                    AvisoError(if (intento) errPregunta?.alternativas ?: errPregunta?.correcta else null)
+
                     if (p.opciones.size < 6) {
                         TextButton(onClick = {
                             cambiar { q -> q.conPregunta(i) { it.copy(opciones = it.opciones + OpcionForm()) } }
                         }) { Text("+ Agregar alternativa") }
                     }
 
-                    OutlinedTextField(
-                        value = p.explicacion,
-                        onValueChange = { v -> cambiar { q -> q.conPregunta(i) { it.copy(explicacion = v.take(1000)) } } },
-                        label = { Text("Explicación general (opcional)") },
-                        modifier = Modifier.fillMaxWidth()
+                    CampoFormulario(
+                        valor = p.explicacion,
+                        onCambio = { v -> cambiar { q -> q.conPregunta(i) { it.copy(explicacion = v.take(1000)) } } },
+                        etiqueta = "Explicación general (opcional)",
+                        icono = Icons.Default.Lightbulb,
+                        error = null,
+                        mostrarCorrecto = false
                     )
                 }
             }
         }
+
+        AvisoError(if (intento) errores.sinPreguntas else null)
 
         if (form.preguntas.size < 30) {
             OutlinedButton(
@@ -339,7 +367,8 @@ fun QuizFormScreen(
             }
         }
 
-        estado.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        // resumen: el primer problema del formulario (o el error que devolvió el servidor)
+        AvisoError(estado.error)
 
         if (form.id == null) {
             Text(
@@ -353,7 +382,10 @@ fun QuizFormScreen(
                 Text("Vista previa")
             }
             Button(
-                onClick = { vm.publicar(alias) },
+                onClick = {
+                    intento = true
+                    vm.publicar(alias)
+                },
                 enabled = !estado.guardando,
                 modifier = Modifier.weight(1f).height(52.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = ColorDocente)
