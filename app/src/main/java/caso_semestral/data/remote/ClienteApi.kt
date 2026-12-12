@@ -1,5 +1,6 @@
 package com.example.caso_semestral.data.remote
 
+import com.example.caso_semestral.data.CuentaApi   // nuevo
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
@@ -31,4 +32,6 @@ object ClienteApi {
     val personales: DocumentoPersonalApi by lazy { retrofit.create(DocumentoPersonalApi::class.java) }
 
     val fotos: FotoPerfilApi by lazy { retrofit.create(FotoPerfilApi::class.java) }
+
+    val cuenta: CuentaApi by lazy { retrofit.create(CuentaApi::class.java) }   // nuevo
 }

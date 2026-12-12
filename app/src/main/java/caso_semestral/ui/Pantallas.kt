@@ -350,6 +350,8 @@ fun PerfilScreen(
                 }
             }
 
+            BotonEditarPerfil(alias, onCerrarSesion)   // nuevo
+
             Button(
                 onClick = onCerrarSesion,
                 modifier = Modifier.fillMaxWidth().height(52.dp),
@@ -359,6 +361,7 @@ fun PerfilScreen(
                 Spacer(Modifier.width(8.dp))
                 Text("Cerrar sesión")
             }
+
         }
     }
 }

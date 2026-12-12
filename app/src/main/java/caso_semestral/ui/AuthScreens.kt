@@ -102,6 +102,7 @@ fun LoginScreen(vm: AuthViewModel, rol: Rol, onIrARegistro: () -> Unit, onVolver
                         }
                     }
                 }
+                BotonOlvideClave(alias, color)   // nuevo
                 TextButton(onClick = onIrARegistro, modifier = Modifier.fillMaxWidth()) {
                     Text("¿No tienes cuenta? Crear cuenta", color = color)
                 }
@@ -112,7 +113,6 @@ fun LoginScreen(vm: AuthViewModel, rol: Rol, onIrARegistro: () -> Unit, onVolver
         }
     }
 }
-
 
 // Registro en 2 pasos (estudiante y docente):
 //   Paso 1: alias, contraseña y, solo para el estudiante, el código de sección

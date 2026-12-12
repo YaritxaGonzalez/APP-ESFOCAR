@@ -26,7 +26,11 @@ interface UsuarioDao {
     @Query("UPDATE usuarios SET rol = :rol WHERE id = :id")
     suspend fun actualizarRol(id: Int, rol: String)
 
-    // devuelve el id generado, o -1 si el alias ya existía
+    // devuelve , o -1 si el alias ya existía
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertar(usuario: UsuarioEntity): Long
+
+    // si cambia el alias se renombra el usuario local, así no pierde documentos ni foto
+    @Query("UPDATE OR IGNORE usuarios SET alias = :nuevo WHERE alias = :anterior")
+    suspend fun cambiarAlias(anterior: String, nuevo: String)
 }
