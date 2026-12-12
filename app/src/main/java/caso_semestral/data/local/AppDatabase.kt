@@ -29,9 +29,50 @@ private val MIGRACION_2_3 = object : Migration(2, 3) {
     }
 }
 
+// v3 -> v4: tablas para estudiar quizzes sin internet. No borra datos.
+private val MIGRACION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `quizzes_locales` (" +
+                    "`id` INTEGER NOT NULL, `asignaturaId` INTEGER NOT NULL, `titulo` TEXT NOT NULL, " +
+                    "`descripcion` TEXT, `dificultad` TEXT NOT NULL, PRIMARY KEY(`id`))"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_quizzes_locales_asignaturaId` ON `quizzes_locales` (`asignaturaId`)")
+
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `preguntas_locales` (" +
+                    "`id` INTEGER NOT NULL, `quizId` INTEGER NOT NULL, `enunciado` TEXT NOT NULL, " +
+                    "`explicacion` TEXT, PRIMARY KEY(`id`), " +
+                    "FOREIGN KEY(`quizId`) REFERENCES `quizzes_locales`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_preguntas_locales_quizId` ON `preguntas_locales` (`quizId`)")
+
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `opciones_locales` (" +
+                    "`id` INTEGER NOT NULL, `preguntaId` INTEGER NOT NULL, `texto` TEXT NOT NULL, " +
+                    "`correcta` INTEGER NOT NULL, `explicacion` TEXT, PRIMARY KEY(`id`), " +
+                    "FOREIGN KEY(`preguntaId`) REFERENCES `preguntas_locales`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_opciones_locales_preguntaId` ON `opciones_locales` (`preguntaId`)")
+
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `intentos_locales` (" +
+                    "`idLocal` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `usuarioId` INTEGER NOT NULL, " +
+                    "`quizId` INTEGER NOT NULL, `total` INTEGER NOT NULL, `aciertos` INTEGER NOT NULL, " +
+                    "`respuestasJson` TEXT NOT NULL, `fecha` INTEGER NOT NULL, `sincronizado` INTEGER NOT NULL, " +
+                    "FOREIGN KEY(`usuarioId`) REFERENCES `usuarios`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_intentos_locales_usuarioId` ON `intentos_locales` (`usuarioId`)")
+    }
+}
+
 @Database(
-    entities = [UsuarioEntity::class, DocumentoEntity::class, UsuarioAsignaturaEntity::class],
-    version = 3,
+    entities = [
+        UsuarioEntity::class, DocumentoEntity::class, UsuarioAsignaturaEntity::class,
+        QuizLocalEntity::class, PreguntaLocalEntity::class, OpcionLocalEntity::class,
+        IntentoLocalEntity::class
+    ],
+    version = 4,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -39,6 +80,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun usuarioDao(): UsuarioDao
     abstract fun documentoDao(): DocumentoDao
     abstract fun usuarioAsignaturaDao(): UsuarioAsignaturaDao
+    abstract fun quizLocalDao(): QuizLocalDao
 
     companion object {
         @Volatile private var instancia: AppDatabase? = null
@@ -49,7 +91,7 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "esfocar.db"
-                ).addMigrations(MIGRACION_1_2, MIGRACION_2_3).build().also { instancia = it }
+                ).addMigrations(MIGRACION_1_2, MIGRACION_2_3, MIGRACION_3_4).build().also { instancia = it }
             }
     }
 }
