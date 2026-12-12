@@ -29,8 +29,6 @@ abstract class QuizLocalDao {
     @Insert
     abstract suspend fun insertarOpciones(opciones: List<OpcionLocalEntity>)
 
-    // deja en el teléfono exactamente lo que hay en el servidor para esa asignatura
-    // (al borrar los quizzes se borran en cascada sus preguntas y alternativas)
     @Transaction
     open suspend fun reemplazarAsignatura(
         asignaturaId: Long,
@@ -49,6 +47,9 @@ abstract class QuizLocalDao {
     @Insert
     abstract suspend fun insertarIntento(intento: IntentoLocalEntity): Long
 
+    @Insert
+    abstract suspend fun insertarIntentos(intentos: List<IntentoLocalEntity>)
+
     @Query("SELECT * FROM intentos_locales WHERE usuarioId = :usuarioId ORDER BY fecha DESC")
     abstract suspend fun intentosDe(usuarioId: Int): List<IntentoLocalEntity>
 
@@ -57,4 +58,14 @@ abstract class QuizLocalDao {
 
     @Query("UPDATE intentos_locales SET sincronizado = 1 WHERE idLocal = :idLocal")
     abstract suspend fun marcarSincronizado(idLocal: Long)
+
+    @Query("DELETE FROM intentos_locales WHERE usuarioId = :usuarioId AND sincronizado = 1")
+    abstract suspend fun borrarSincronizados(usuarioId: Int)
+
+    // el historial del servidor manda; los pendientes de envío no se tocan
+    @Transaction
+    open suspend fun reemplazarHistorial(usuarioId: Int, intentos: List<IntentoLocalEntity>) {
+        borrarSincronizados(usuarioId)
+        insertarIntentos(intentos)
+    }
 }
