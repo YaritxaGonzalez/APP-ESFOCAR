@@ -16,12 +16,15 @@ object ClienteApi {
         .readTimeout(60, TimeUnit.SECONDS)
         .build()
 
-    val api: EsfocarApi by lazy {
+    private val retrofit: Retrofit by lazy {
         Retrofit.Builder()
             .baseUrl(BASE_URL)
             .client(http)
             .addConverterFactory(GsonConverterFactory.create())
             .build()
-            .create(EsfocarApi::class.java)
     }
+
+    val api: EsfocarApi by lazy { retrofit.create(EsfocarApi::class.java) }
+
+    val descarga: QuizDescargaApi by lazy { retrofit.create(QuizDescargaApi::class.java) }
 }
