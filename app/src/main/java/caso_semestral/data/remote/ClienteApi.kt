@@ -29,4 +29,6 @@ object ClienteApi {
     val descarga: QuizDescargaApi by lazy { retrofit.create(QuizDescargaApi::class.java) }
 
     val personales: DocumentoPersonalApi by lazy { retrofit.create(DocumentoPersonalApi::class.java) }
+
+    val fotos: FotoPerfilApi by lazy { retrofit.create(FotoPerfilApi::class.java) }
 }
