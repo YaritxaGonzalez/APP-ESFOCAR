@@ -67,6 +67,9 @@ class CuentaViewModel(app: Application) : AndroidViewModel(app) {
 fun BotonEditarPerfil(alias: String, onCerrarSesion: () -> Unit, vm: CuentaViewModel = viewModel()) {
     var abierto by remember { mutableStateOf(false) }
 
+    // progreso del estudiante (para el docente no muestra nada)
+    ProgresoSeccion(alias)
+
     OutlinedButton(onClick = { vm.limpiar(); abierto = true }, modifier = Modifier.fillMaxWidth()) {
         Text("Editar perfil")
     }
