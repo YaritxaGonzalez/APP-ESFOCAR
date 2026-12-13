@@ -51,11 +51,11 @@ import kotlinx.coroutines.launch
 
 private data class Pestana(val ruta: String, val titulo: String, val icono: ImageVector)
 
-// el docente ve "Material" en vez de "Documentos"; los casos para resolver son del alumno
-private fun pestanasPara(docente: Boolean) = listOfNotNull(
+// el docente ve "Material" en vez de "Documentos"
+private fun pestanasPara(docente: Boolean) = listOf(
     Pestana(Rutas.INICIO, "Inicio", Icons.Default.Home),
     Pestana(Rutas.DOCUMENTOS, if (docente) "Material" else "Documentos", Icons.Default.Folder),
-    if (docente) null else Pestana(Rutas.CASOS_ALUMNO, "Casos", Icons.Default.Gavel),
+    Pestana(Rutas.CASOS_ALUMNO, "Casos", Icons.Default.Gavel),
     Pestana(Rutas.PERFIL, "Perfil", Icons.Default.Person)
 )
 
@@ -443,9 +443,13 @@ private fun ContenidoApp(
                     )
                 }
 
-                // ----- casos simulados del alumno -----
+                // ----- casos simulados: el docente los administra, el alumno los resuelve -----
                 composable(Rutas.CASOS_ALUMNO) {
-                    CasosAlumnoScreen(alias = alias, asignaturas = asignaturas)
+                    if (esDocente) {
+                        CasosDocenteScreen(alias = alias, asignaturas = asignaturas)
+                    } else {
+                        CasosAlumnoScreen(alias = alias, asignaturas = asignaturas)
+                    }
                 }
 
                 // ----- material de los docentes -----
