@@ -62,7 +62,7 @@ class AuthViewModelTest {
         coEvery { anyConstructed<AuthRepository>().obtenerAlias(any()) } returns "cadete01"
         coEvery { anyConstructed<AuthRepository>().obtenerRol(any()) } returns Rol.ESTUDIANTE
         coEvery { anyConstructed<AuthRepository>().obtenerAsignaturas(any()) } returns emptyList()
-        coEvery { anyConstructed<AuthRepository>().guardarAsignaturas(any(), any()) } just Runs
+        coEvery { anyConstructed<AuthRepository>().guardarAsignaturas(any(), any()) } returns true
         every { anyConstructed<FotoPerfilRepository>().observar(any()) } returns flowOf(null)
         coEvery { anyConstructed<FotoPerfilRepository>().guardar(any(), any()) } returns true
         coEvery { anyConstructed<FotoPerfilRepository>().quitar(any()) } just Runs
