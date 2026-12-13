@@ -1,11 +1,18 @@
 package com.example.caso_semestral.viewmodel
 
 import android.app.Application
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
+import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.caso_semestral.data.AuthRepository
 import com.example.caso_semestral.data.CatalogoAsignaturas
+import com.example.caso_semestral.data.CuentaSinConexion
+import com.example.caso_semestral.data.EnvioRegistro
 import com.example.caso_semestral.data.FotoPerfilRepository
 import com.example.caso_semestral.data.ResultadoLogin
 import com.example.caso_semestral.data.ResultadoRegistro
@@ -45,7 +52,8 @@ data class AuthUiState(
 class AuthViewModel(app: Application) : AndroidViewModel(app) {
 
     private val db = AppDatabase.obtener(app)
-    private val repo = AuthRepository(db.usuarioDao(), db.usuarioAsignaturaDao())
+    private val cuentas = CuentaSinConexion(app, db.usuarioDao())
+    private val repo = AuthRepository(db.usuarioDao(), db.usuarioAsignaturaDao(), sinConexion = cuentas)
     private val fotoRepo = FotoPerfilRepository(app, db.usuarioDao())
     private val sesion = SesionManager(app)
 
@@ -92,6 +100,50 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
     private val _ui = MutableStateFlow(AuthUiState())
     val ui: StateFlow<AuthUiState> = _ui.asStateFlow()
 
+    // ---------- registros hechos sin internet ----------
+
+    private var avisoRed: ConnectivityManager.NetworkCallback? = null
+
+    init {
+        // cuando hay internet (al abrir la app o al volver la señal) se envían los pendientes
+        runCatching {
+            val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                    if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) enviarPendientes()
+                }
+            }
+            cm.registerDefaultNetworkCallback(callback)
+            avisoRed = callback
+        }
+    }
+
+    private fun enviarPendientes() {
+        viewModelScope.launch {
+            runCatching {
+                for (pendiente in cuentas.pendientes()) {
+                    val resultado = cuentas.enviar(pendiente)
+                    if (resultado is EnvioRegistro.Rechazado) {
+                        if (alias.value == pendiente) sesion.cerrar()
+                        Toast.makeText(
+                            getApplication<Application>(),
+                            "No se pudo crear la cuenta $pendiente. ${resultado.mensaje}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onCleared() {
+        runCatching {
+            val cm = getApplication<Application>()
+                .getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            avisoRed?.let { cm.unregisterNetworkCallback(it) }
+        }
+    }
+
     fun iniciarSesion(alias: String, password: String) {
         if (!validarLogin(alias, password)) return
         viewModelScope.launch {
@@ -101,10 +153,14 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
                     sesion.iniciar(resultado.usuarioId)
                     _ui.value = AuthUiState()
                 }
+                is ResultadoLogin.RegistroRechazado ->
+                    _ui.value = AuthUiState(error = "${resultado.mensaje} Regístrate de nuevo.")
                 ResultadoLogin.CredencialesInvalidas ->
                     _ui.value = AuthUiState(error = "Usuario o contraseña incorrectos")
                 ResultadoLogin.SinConexion ->
-                    _ui.value = AuthUiState(error = "No se pudo conectar con el servidor. Revisa tu conexión.")
+                    _ui.value = AuthUiState(
+                        error = "Sin conexión. La primera vez en este teléfono necesitas internet para entrar."
+                    )
                 ResultadoLogin.RolNoSoportado ->
                     _ui.value = AuthUiState(error = "Esta cuenta no puede usar la app móvil")
                 ResultadoLogin.ErrorServidor ->
@@ -113,7 +169,7 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    // crea la cuenta en el servidor e inicia sesión.
+    // crea la cuenta e inicia sesión.
     // El estudiante necesita código de sección y queda en todas las asignaturas; el docente las elige.
     fun registrar(
         alias: String,

@@ -17,16 +17,17 @@ import com.google.gson.JsonParseException
 import retrofit2.Response
 import java.io.IOException
 
-// Resultado del login contra el backend
+// Resultado del login
 sealed interface ResultadoLogin {
     data class Exito(val usuarioId: Int) : ResultadoLogin
     data object CredencialesInvalidas : ResultadoLogin   // 401
-    data object SinConexion : ResultadoLogin             // sin red, servidor apagado o timeout
+    data object SinConexion : ResultadoLogin             // sin red y sin datos guardados para entrar
     data object RolNoSoportado : ResultadoLogin          // ej. ADMIN: la app no tiene pantalla para ese rol
     data object ErrorServidor : ResultadoLogin           // cualquier otra respuesta inesperada
+    data class RegistroRechazado(val mensaje: String) : ResultadoLogin   // registro sin internet no aceptado
 }
 
-// Resultado del registro contra el backend
+// Resultado del registro
 sealed interface ResultadoRegistro {
     data class Exito(val usuarioId: Int) : ResultadoRegistro
     data object AliasEnUso : ResultadoRegistro                        // 409
@@ -38,13 +39,11 @@ sealed interface ResultadoRegistro {
 class AuthRepository(
     private val usuarioDao: UsuarioDao,
     private val asignaturaDao: UsuarioAsignaturaDao,
-    private val api: EsfocarApi = ClienteApi.api
+    private val api: EsfocarApi = ClienteApi.api,
+    private val sinConexion: CuentaSinConexion? = null
 ) {
 
-    // registro contra el backend (POST /api/auth/registro): la cuenta nace en el servidor
-    // como ESTUDIANTE o DOCENTE según el rol elegido.
-    // Las asignaturas elegidas (cursa / imparte) se guardan en el teléfono y también en el servidor,
-    // para que la cuenta las vea igual desde cualquier dispositivo.
+    // registro contra el backend; sin internet la cuenta nace en el teléfono y se envía después
     suspend fun registrar(
         alias: String,
         password: String,
@@ -52,10 +51,16 @@ class AuthRepository(
         asignaturaIds: List<Int>,
         rol: Rol = Rol.ESTUDIANTE
     ): ResultadoRegistro {
+        val ids = asignaturaIds.distinct()
         val respuesta = try {
             api.registro(RegistroRequest(alias.trim(), password, codigoSeccion.trim(), rol.name))
         } catch (e: IOException) {
-            return ResultadoRegistro.SinConexion
+            val local = sinConexion?.registrar(alias.trim(), password, codigoSeccion.trim(), rol, ids)
+                ?: return ResultadoRegistro.SinConexion
+            if (local is ResultadoRegistro.Exito) {
+                asignaturaDao.insertar(ids.map { UsuarioAsignaturaEntity(local.usuarioId, it) })
+            }
+            return local
         }
 
         when (respuesta.code()) {
@@ -68,27 +73,38 @@ class AuthRepository(
         if (!respuesta.isSuccessful || usuario == null) return ResultadoRegistro.ErrorServidor
 
         val usuarioId = usuarioLocal(usuario.alias, usuario.rol)
-        val ids = asignaturaIds.distinct()
+        sinConexion?.recordarClave(usuarioId, password)
         asignaturaDao.insertar(ids.map { UsuarioAsignaturaEntity(usuarioId, it) })
         subirAsignaturas(usuario.alias, ids)   // si no hay red, se sincroniza en el próximo inicio de sesión
         return ResultadoRegistro.Exito(usuarioId)
     }
 
-    // login contra el backend (POST /api/auth/login)
+    // login contra el backend; sin internet se compara con el hash guardado
     suspend fun iniciarSesion(alias: String, password: String): ResultadoLogin {
+        // si la cuenta se creó sin internet, primero hay que enviarla
+        val envio = sinConexion?.enviar(alias.trim())
+        if (envio is EnvioRegistro.Rechazado) return ResultadoLogin.RegistroRechazado(envio.mensaje)
+        if (envio == EnvioRegistro.SinConexion) {
+            return sinConexion?.ingresar(alias.trim(), password) ?: ResultadoLogin.SinConexion
+        }
+
         val respuesta = try {
             api.login(LoginRequest(alias.trim(), password))
         } catch (e: IOException) {
-            return ResultadoLogin.SinConexion
+            return sinConexion?.ingresar(alias.trim(), password) ?: ResultadoLogin.SinConexion
         }
 
-        if (respuesta.code() == 401) return ResultadoLogin.CredencialesInvalidas
+        if (respuesta.code() == 401) {
+            sinConexion?.olvidarClave(alias.trim(), password)
+            return ResultadoLogin.CredencialesInvalidas
+        }
         val usuario = respuesta.body()
         if (!respuesta.isSuccessful || usuario == null) return ResultadoLogin.ErrorServidor
 
         if (Rol.entries.none { it.name == usuario.rol }) return ResultadoLogin.RolNoSoportado
 
         val usuarioId = usuarioLocal(usuario.alias, usuario.rol)
+        sinConexion?.recordarClave(usuarioId, password)
         sincronizarAsignaturas(usuario.alias, usuarioId)
         return ResultadoLogin.Exito(usuarioId)
     }
@@ -99,9 +115,7 @@ class AuthRepository(
             Gson().fromJson(respuesta.errorBody()?.string(), ErrorResponse::class.java)?.error
         }.getOrNull()
 
-    // El backend es quien autentica; Room queda como caché local (documentos, foto, asignaturas).
-    // Si el alias ya existe localmente se reutiliza su id, así no se pierden sus datos.
-    // La contraseña NO se guarda en el teléfono para las cuentas que vienen del backend.
+    // Room guarda documentos, foto y asignaturas. Si el alias ya existe se reutiliza su id.
     private suspend fun usuarioLocal(alias: String, rol: String): Int {
         val existente = usuarioDao.buscarPorAlias(alias)
         if (existente != null) {
@@ -139,8 +153,7 @@ class AuthRepository(
     // ---------- sincronización con el servidor ----------
 
     // El servidor manda: si tiene asignaturas, el teléfono las copia.
-    // Si el servidor está vacío (cuenta anterior a esta versión) y el teléfono tiene, se suben.
-    // Sin conexión no se toca nada.
+    // Si el servidor está vacío y el teléfono tiene, se suben. Sin conexión no se toca nada.
     private suspend fun sincronizarAsignaturas(alias: String, usuarioId: Int) {
         val remotas = bajarAsignaturas(alias) ?: return
         if (remotas.isNotEmpty()) {
