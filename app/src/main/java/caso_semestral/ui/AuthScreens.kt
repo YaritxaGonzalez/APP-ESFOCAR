@@ -114,9 +114,9 @@ fun LoginScreen(vm: AuthViewModel, rol: Rol, onIrARegistro: () -> Unit, onVolver
     }
 }
 
-// Registro en 2 pasos (estudiante y docente):
-//   Paso 1: alias, contraseña y, solo para el estudiante, el código de sección
-//   Paso 2: asignaturas que cursa el estudiante o que imparte el docente (se guardan en el servidor)
+// Registro:
+//   Estudiante: un solo paso (alias, contraseña y código de sección); cursa todas las asignaturas
+//   Docente: paso 1 con sus datos y paso 2 con las asignaturas que imparte
 @Composable
 fun RegistroScreen(vm: AuthViewModel, rolInicial: Rol = Rol.ESTUDIANTE, onVolver: () -> Unit) {
     val ui by vm.ui.collectAsState()
@@ -126,7 +126,7 @@ fun RegistroScreen(vm: AuthViewModel, rolInicial: Rol = Rol.ESTUDIANTE, onVolver
     var codigoSeccion by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var repetir by remember { mutableStateOf("") }
-    var intento by remember { mutableStateOf(false) }               // se pulsó "Continuar" con datos inválidos
+    var intento by remember { mutableStateOf(false) }               // se pulsó el botón con datos inválidos
     var intentoAsignaturas by remember { mutableStateOf(false) }    // se pulsó registrar sin asignaturas
     val marcadas = remember { mutableStateListOf<Int>() }
     val asignaturas by vm.catalogo.collectAsState()
@@ -146,8 +146,16 @@ fun RegistroScreen(vm: AuthViewModel, rolInicial: Rol = Rol.ESTUDIANTE, onVolver
         val errorRepetir = errorRepetir(password, repetir)
         val errorCodigo = if (esDocente) null else errorCodigoSeccion(codigoSeccion)
 
+        val continuar: () -> Unit = {
+            when {
+                !registroPaso1Valido(alias, password, repetir, codigoSeccion, rol) -> intento = true
+                esDocente -> paso = 2
+                !ui.cargando -> vm.registrar(alias, password, repetir, codigoSeccion, emptyList(), rol)
+            }
+        }
+
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            EncabezadoLogo("Paso 1 de 2", "Crear cuenta", color)
+            EncabezadoLogo(if (esDocente) "Paso 1 de 2" else "Estudiante", "Crear cuenta", color)
 
             Aparece {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -155,12 +163,12 @@ fun RegistroScreen(vm: AuthViewModel, rolInicial: Rol = Rol.ESTUDIANTE, onVolver
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(
                             selected = rol == Rol.ESTUDIANTE,
-                            onClick = { rol = Rol.ESTUDIANTE },
+                            onClick = { rol = Rol.ESTUDIANTE; vm.limpiarError() },
                             label = { Text("Estudiante") }
                         )
                         FilterChip(
                             selected = rol == Rol.DOCENTE,
-                            onClick = { rol = Rol.DOCENTE },
+                            onClick = { rol = Rol.DOCENTE; vm.limpiarError() },
                             label = { Text("Docente") }
                         )
                     }
@@ -205,21 +213,29 @@ fun RegistroScreen(vm: AuthViewModel, rolInicial: Rol = Rol.ESTUDIANTE, onVolver
                         esContrasena = true,
                         mostrarErrorYa = intento,
                         accion = ImeAction.Done,
-                        alAceptar = {
-                            if (registroPaso1Valido(alias, password, repetir, codigoSeccion, rol)) paso = 2
-                            else intento = true
-                        }
+                        alAceptar = continuar
                     )
 
+                    if (!esDocente) {
+                        MensajeAnimado(
+                            ui.error?.replace("Vuelve atrás y elige otro", "Elige otro"),
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+
                     Button(
-                        onClick = {
-                            if (registroPaso1Valido(alias, password, repetir, codigoSeccion, rol)) paso = 2
-                            else intento = true
-                        },
+                        onClick = continuar,
+                        enabled = !ui.cargando,
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(containerColor = color)
                     ) {
-                        Text("Continuar")
+                        AnimatedContent(targetState = ui.cargando, label = "botonContinuar") { cargando ->
+                            if (cargando) {
+                                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
+                            } else {
+                                Text(if (esDocente) "Continuar" else "Empezar a estudiar")
+                            }
+                        }
                     }
                     TextButton(onClick = onVolver, modifier = Modifier.fillMaxWidth()) {
                         Text("Ya tengo cuenta", color = color)
@@ -228,6 +244,7 @@ fun RegistroScreen(vm: AuthViewModel, rolInicial: Rol = Rol.ESTUDIANTE, onVolver
             }
         }
     } else {
+        // paso 2: solo docentes
         val errAsignaturas = errorAsignaturas(marcadas.toList())
         val mostrarErrorAsignaturas = intentoAsignaturas && errAsignaturas != null
         val colorAyuda by animateColorAsState(
@@ -236,11 +253,7 @@ fun RegistroScreen(vm: AuthViewModel, rolInicial: Rol = Rol.ESTUDIANTE, onVolver
         )
 
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            EncabezadoLogo(
-                "Paso 2 de 2",
-                if (esDocente) "Elige las asignaturas que impartes" else "Elige tus asignaturas",
-                color
-            )
+            EncabezadoLogo("Paso 2 de 2", "Elige las asignaturas que impartes", color)
 
             Aparece {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -295,7 +308,7 @@ fun RegistroScreen(vm: AuthViewModel, rolInicial: Rol = Rol.ESTUDIANTE, onVolver
                             if (cargando) {
                                 CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
                             } else {
-                                Text(if (esDocente) "Crear cuenta de docente" else "Empezar a estudiar")
+                                Text("Crear cuenta de docente")
                             }
                         }
                     }
