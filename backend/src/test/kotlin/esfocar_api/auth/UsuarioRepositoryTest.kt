@@ -11,6 +11,7 @@ import java.sql.Connection
 import java.sql.PreparedStatement
 import java.sql.Types
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -19,13 +20,31 @@ class UsuarioRepositoryTest {
     private val falso = JdbcFalso()
     private val repo = UsuarioRepository(falso.jdbc)
 
+    private fun fila(alias: String, rol: String, seccion: Long?) = mapOf<String, Any?>(
+        "id" to 5L, "alias" to alias, "password_hash" to "h", "rol" to rol, "seccion_id" to seccion
+    )
+
+    private fun prepararInsert(id: Long): PreparedStatement {
+        val ps = mock(PreparedStatement::class.java)
+        val con = mock(Connection::class.java)
+        cuando(
+            con.prepareStatement(
+                "INSERT INTO usuario (alias, password_hash, rol, seccion_id) VALUES (?, ?, ?, ?)",
+                arrayOf("id")
+            )
+        ).thenReturn(ps)
+        falso.regla("PSC") { args ->
+            (args[0] as PreparedStatementCreator).createPreparedStatement(con)
+            (args[1] as KeyHolder).keyList.add(hashMapOf<String, Any>("id" to id))
+            1
+        }
+        return ps
+    }
+
     // ---------- buscarPorAlias ----------
     @Test
     fun `buscarPorAlias devuelve el usuario con su seccion`() {
-        falso.consulta(
-            "FROM usuario WHERE alias",
-            mapOf("id" to 5L, "alias" to "cadete01", "password_hash" to "h", "rol" to "ESTUDIANTE", "seccion_id" to 10L)
-        )
+        falso.consulta("FROM usuario WHERE alias", fila("cadete01", "ESTUDIANTE", 10L))
 
         val u = repo.buscarPorAlias("cadete01")
 
@@ -38,14 +57,13 @@ class UsuarioRepositoryTest {
         assertNull(repo.buscarPorAlias("fantasma"))
     }
 
-    @Test   // falla hasta corregir el wasNull() del mapper (ver arreglo arriba)
+    @Test
     fun `buscarPorAlias deja seccionId en null para un docente`() {
-        falso.consulta(
-            "FROM usuario WHERE alias",
-            mapOf("id" to 2L, "alias" to "docente01", "password_hash" to "h", "rol" to "DOCENTE", "seccion_id" to null)
-        )
+        falso.consulta("FROM usuario WHERE alias", fila("docente01", "DOCENTE", null))
 
-        assertNull(repo.buscarPorAlias("docente01")?.seccionId)
+        val u = repo.buscarPorAlias("docente01")
+
+        assertEquals(Usuario(5L, "docente01", "h", "DOCENTE", null), u)
     }
 
     // ---------- seccionIdPorCodigo ----------
@@ -62,32 +80,25 @@ class UsuarioRepositoryTest {
         assertNull(repo.seccionIdPorCodigo("NO-EXISTE"))
     }
 
+    @Test
+    fun `seccionIdPorCodigo toma la primera fila si hay varias`() {
+        falso.consulta("FROM seccion WHERE codigo", mapOf("id" to 10L), mapOf("id" to 11L))
+
+        assertEquals(10L, repo.seccionIdPorCodigo("SEC-A-2026"))
+    }
+
     // ---------- crear ----------
     @Test
-    fun `crear devuelve el id generado por la base de datos`() {
-        falso.regla("PSC") { args ->
-            (args[1] as KeyHolder).keyList.add(hashMapOf<String, Any>("id" to 5L))
-            1
-        }
+    fun `crear devuelve el id generado y envia la seccion del estudiante`() {
+        val ps = prepararInsert(5L)
 
-        assertEquals(5L, repo.crear("ana", "hash", "ESTUDIANTE", 10L))
+        assertEquals(5L, repo.crear("ana_01", "hash", "ESTUDIANTE", 10L))
+        verify(ps).setLong(4, 10L)
     }
 
     @Test
     fun `crear arma el INSERT y guarda la seccion nula como NULL`() {
-        val ps = mock(PreparedStatement::class.java)
-        val con = mock(Connection::class.java)
-        cuando(
-            con.prepareStatement(
-                "INSERT INTO usuario (alias, password_hash, rol, seccion_id) VALUES (?, ?, ?, ?)",
-                arrayOf("id")
-            )
-        ).thenReturn(ps)
-        falso.regla("PSC") { args ->
-            (args[0] as PreparedStatementCreator).createPreparedStatement(con)
-            (args[1] as KeyHolder).keyList.add(hashMapOf<String, Any>("id" to 6L))
-            1
-        }
+        val ps = prepararInsert(6L)
 
         repo.crear("docente01", "hash", "DOCENTE", null)
 
@@ -95,6 +106,11 @@ class UsuarioRepositoryTest {
         verify(ps).setString(2, "hash")
         verify(ps).setString(3, "DOCENTE")
         verify(ps).setNull(4, Types.NUMERIC)
+    }
+
+    @Test
+    fun `crear falla si la base no devuelve la llave generada`() {
+        assertFails { repo.crear("ana_01", "hash", "ESTUDIANTE", 10L) }
     }
 
     // ---------- asignarDocenteASeccionA ----------
@@ -112,5 +128,13 @@ class UsuarioRepositoryTest {
         val sql = falso.llamada("INSERT INTO docente_seccion").sql
         assertTrue(sql.contains("SEC-A-2026"))
         assertTrue(sql.contains("CROSS JOIN asignatura"))
+    }
+
+    @Test
+    fun `asignarDocenteASeccionA ejecuta una sola operacion`() {
+        repo.asignarDocenteASeccionA(7L)
+
+        assertEquals(1, falso.llamadas.size)
+        assertEquals("update", falso.llamadas.single().metodo)
     }
 }

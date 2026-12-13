@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.`when` as cuando
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 class AsignaturaControllerTest {
 
@@ -23,5 +24,12 @@ class AsignaturaControllerTest {
         cuando(repo.todas()).thenReturn(emptyList())
 
         assertEquals(emptyList(), controller.listar())
+    }
+
+    @Test
+    fun `listar propaga el error del repositorio`() {
+        cuando(repo.todas()).thenThrow(IllegalStateException("sin conexion"))
+
+        assertFailsWith<IllegalStateException> { controller.listar() }
     }
 }
