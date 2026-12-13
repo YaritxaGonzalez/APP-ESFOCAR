@@ -11,6 +11,7 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -35,9 +36,43 @@ private fun tamanoLegible(bytes: Long): String = when {
     else -> String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
 }
 
-// Material que suben los docentes: se descarga una vez y luego se abre sin internet
 @Composable
 fun MaterialAlumnoScreen(
+    vm: MaterialAlumnoViewModel,
+    usuarioId: Int,
+    alias: String,
+    asignaturas: List<Asignatura>,
+    onAbrir: (Int) -> Unit,
+    onIrDocumentos: () -> Unit
+) {
+    var pestana by rememberSaveable { mutableStateOf(0) }
+    var enDetalle by rememberSaveable { mutableStateOf(false) }
+
+    Column(Modifier.fillMaxSize()) {
+        // dentro de una unidad se ocultan las pestañas
+        if (!enDetalle) {
+            TabRow(selectedTabIndex = pestana) {
+                Tab(selected = pestana == 0, onClick = { pestana = 0 }, text = { Text("Por unidad") })
+                Tab(selected = pestana == 1, onClick = { pestana = 1 }, text = { Text("Todo el material") })
+            }
+        }
+        if (pestana == 0) {
+            UnidadesScreen(
+                usuarioId = usuarioId,
+                alias = alias,
+                asignaturas = asignaturas,
+                onAbrir = onAbrir,
+                onDetalle = { enDetalle = it }
+            )
+        } else {
+            TodoElMaterial(vm, usuarioId, alias, asignaturas, onAbrir, onIrDocumentos)
+        }
+    }
+}
+
+// Material que suben los docentes: se descarga una vez y luego se abre sin internet
+@Composable
+private fun TodoElMaterial(
     vm: MaterialAlumnoViewModel,
     usuarioId: Int,
     alias: String,

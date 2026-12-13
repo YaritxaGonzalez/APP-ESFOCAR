@@ -94,11 +94,12 @@ fun CasosAlumnoScreen(
 }
 
 @Composable
-private fun DetalleCaso(
+internal fun DetalleCaso(
     item: CasoConAlternativas,
     respuesta: RespuestaCasoEntity?,
     onConfirmar: (Long) -> Unit,
-    onVolver: () -> Unit
+    onVolver: () -> Unit,
+    textoVolver: String = "Volver a los casos"
 ) {
     var elegida by rememberSaveable(item.caso.id) { mutableStateOf<Long?>(null) }
     var reintentando by rememberSaveable(item.caso.id) { mutableStateOf(false) }
@@ -161,6 +162,6 @@ private fun DetalleCaso(
             ) { Text("Confirmar respuesta") }
         }
 
-        TextButton(onClick = onVolver, modifier = Modifier.fillMaxWidth()) { Text("Volver a los casos") }
+        TextButton(onClick = onVolver, modifier = Modifier.fillMaxWidth()) { Text(textoVolver) }
     }
 }
