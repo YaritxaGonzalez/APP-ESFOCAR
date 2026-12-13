@@ -7,8 +7,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-// v1 -> v2: agrega el rol al usuario, la tabla de asignaturas por usuario
-// y la asignatura en cada documento. No borra los datos que ya existían.
+// v1 -> v2: rol del usuario, asignaturas por usuario y asignatura en documentos
 private val MIGRACION_1_2 = object : Migration(1, 2) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE usuarios ADD COLUMN rol TEXT NOT NULL DEFAULT 'ESTUDIANTE'")
@@ -22,14 +21,14 @@ private val MIGRACION_1_2 = object : Migration(1, 2) {
     }
 }
 
-// v2 -> v3: agrega la foto de perfil al usuario (null = sin foto). No borra datos.
+// v2 -> v3: foto de perfil
 private val MIGRACION_2_3 = object : Migration(2, 3) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE usuarios ADD COLUMN fotoRuta TEXT")
     }
 }
 
-// v3 -> v4: tablas para estudiar quizzes sin internet. No borra datos.
+// v3 -> v4: quizzes sin internet
 private val MIGRACION_3_4 = object : Migration(3, 4) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL(
@@ -66,13 +65,42 @@ private val MIGRACION_3_4 = object : Migration(3, 4) {
     }
 }
 
+// v4 -> v5: casos simulados sin internet
+private val MIGRACION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `casos_locales` (" +
+                    "`id` INTEGER NOT NULL, `asignaturaId` INTEGER NOT NULL, `titulo` TEXT NOT NULL, " +
+                    "`situacion` TEXT NOT NULL, PRIMARY KEY(`id`))"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_casos_locales_asignaturaId` ON `casos_locales` (`asignaturaId`)")
+
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `alternativas_locales` (" +
+                    "`id` INTEGER NOT NULL, `casoId` INTEGER NOT NULL, `texto` TEXT NOT NULL, " +
+                    "`correcta` INTEGER NOT NULL, `retroalimentacion` TEXT NOT NULL, PRIMARY KEY(`id`), " +
+                    "FOREIGN KEY(`casoId`) REFERENCES `casos_locales`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_alternativas_locales_casoId` ON `alternativas_locales` (`casoId`)")
+
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `respuestas_caso` (" +
+                    "`usuarioId` INTEGER NOT NULL, `casoId` INTEGER NOT NULL, `alternativaId` INTEGER NOT NULL, " +
+                    "`correcta` INTEGER NOT NULL, `sincronizada` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`usuarioId`, `casoId`), " +
+                    "FOREIGN KEY(`usuarioId`) REFERENCES `usuarios`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
+        )
+    }
+}
+
 @Database(
     entities = [
         UsuarioEntity::class, DocumentoEntity::class, UsuarioAsignaturaEntity::class,
         QuizLocalEntity::class, PreguntaLocalEntity::class, OpcionLocalEntity::class,
-        IntentoLocalEntity::class
+        IntentoLocalEntity::class,
+        CasoLocalEntity::class, AlternativaLocalEntity::class, RespuestaCasoEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -81,6 +109,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun documentoDao(): DocumentoDao
     abstract fun usuarioAsignaturaDao(): UsuarioAsignaturaDao
     abstract fun quizLocalDao(): QuizLocalDao
+    abstract fun casoLocalDao(): CasoLocalDao
 
     companion object {
         @Volatile private var instancia: AppDatabase? = null
@@ -91,7 +120,8 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "esfocar.db"
-                ).addMigrations(MIGRACION_1_2, MIGRACION_2_3, MIGRACION_3_4).build().also { instancia = it }
+                ).addMigrations(MIGRACION_1_2, MIGRACION_2_3, MIGRACION_3_4, MIGRACION_4_5)
+                    .build().also { instancia = it }
             }
     }
 }
