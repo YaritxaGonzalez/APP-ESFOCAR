@@ -1,4 +1,4 @@
-# # APP-ESFOCAR
+# APP-ESFOCAR
 
 Aplicación móvil Android con backend propio para apoyar el estudio de asignaturas. Conecta a **estudiantes** y **docentes**: los docentes publican material, quizzes y casos, y los estudiantes los estudian, los resuelven (incluso sin conexión) y llevan sus propios documentos.
 
@@ -66,12 +66,23 @@ Todos los endpoints cuelgan de `/api`.
 
 ## Cómo ejecutar
 
-### Requisitos
-- Android Studio (versión reciente) y un dispositivo o emulador con Android 13+ (`minSdk 33`).
-- JDK 21 para el backend.
-- Una base de datos PostgreSQL.
+### Opción 1: instalar el APK (recomendada)
 
-### Backend
+La forma más simple de probar la app es instalar el APK incluido en [`release/app-release.apk`](release/app-release.apk). Ya está configurado para conectarse al servidor desplegado en Render, así que **no necesitas levantar el backend**.
+
+1. Descarga `release/app-release.apk` en tu teléfono Android (Android 13 o superior).
+2. Ábrelo y, si el sistema lo pide, permite la instalación desde este origen.
+3. Abre **ESFOCAR**, regístrate o inicia sesión y listo.
+
+> El plan gratuito de Render suspende el servidor por inactividad, por lo que la primera petición puede tardar hasta ~1 minuto en responder.
+
+### Opción 2: ejecutar desde el código (desarrollo)
+
+Solo necesaria si quieres modificar el proyecto o usar tu propio servidor.
+
+**Requisitos:** Android Studio (versión reciente), dispositivo o emulador con Android 13+ (`minSdk 33`), JDK 21 y una base de datos PostgreSQL para el backend.
+
+#### Backend
 
 1. Define las variables de entorno:
 
@@ -99,15 +110,11 @@ docker build -t esfocar-api .
 docker run -p 8081:8081 -e DB_URL=... -e DB_USER=... -e DB_PASSWORD=... esfocar-api
 ```
 
-### App Android
+#### App Android
 
 1. Abre la carpeta raíz del proyecto en Android Studio.
-2. En `app/src/main/java/caso_semestral/data/remote/ClienteApi.kt`, ajusta `BASE_URL` al servidor que quieras usar (debe terminar en `/api/`). Por defecto apunta al servidor desplegado en Render.
+2. Si usas tu propio backend, ajusta `BASE_URL` en `app/src/main/java/caso_semestral/data/remote/ClienteApi.kt` (debe terminar en `/api/`). Por defecto apunta al servidor desplegado en Render.
 3. Ejecuta la app en un emulador o dispositivo.
-
-> El plan gratuito de Render suspende el servidor por inactividad, por lo que la primera petición puede tardar hasta ~1 minuto.
-
-También hay un APK listo para instalar en [`release/app-release.apk`](release/app-release.apk).
 
 ## Pruebas
 
