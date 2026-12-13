@@ -26,7 +26,11 @@ interface UsuarioDao {
     @Query("UPDATE usuarios SET rol = :rol WHERE id = :id")
     suspend fun actualizarRol(id: Int, rol: String)
 
-    // devuelve , o -1 si el alias ya existía
+    // hash para entrar sin internet ("" = no se puede)
+    @Query("UPDATE usuarios SET passwordHash = :hash, salt = :salt WHERE id = :id")
+    suspend fun actualizarClave(id: Int, hash: String, salt: String)
+
+    // devuelve el id, o -1 si el alias ya existía
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertar(usuario: UsuarioEntity): Long
 
