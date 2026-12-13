@@ -2,6 +2,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
+    id("org.jetbrains.kotlinx.kover") version "0.9.9"
 }
 
 android {
@@ -33,6 +34,24 @@ android {
     }
     buildFeatures {
         compose = true
+    }
+}
+
+// Se mide la lógica: quedan fuera las pantallas y el código generado
+kover {
+    reports {
+        filters {
+            excludes {
+                packages("com.example.caso_semestral.ui")
+                annotatedBy("androidx.compose.runtime.Composable")
+                classes(
+                    "com.example.caso_semestral.MainActivity",
+                    "*_Impl",
+                    "*_Impl\$*",
+                    "*ComposableSingletons*"
+                )
+            }
+        }
     }
 }
 
