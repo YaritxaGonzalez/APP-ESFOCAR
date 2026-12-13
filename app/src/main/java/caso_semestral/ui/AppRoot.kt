@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Person
@@ -50,10 +51,11 @@ import kotlinx.coroutines.launch
 
 private data class Pestana(val ruta: String, val titulo: String, val icono: ImageVector)
 
-// el docente ve "Material" en vez de "Documentos"
-private fun pestanasPara(docente: Boolean) = listOf(
+// el docente ve "Material" en vez de "Documentos"; los casos para resolver son del alumno
+private fun pestanasPara(docente: Boolean) = listOfNotNull(
     Pestana(Rutas.INICIO, "Inicio", Icons.Default.Home),
     Pestana(Rutas.DOCUMENTOS, if (docente) "Material" else "Documentos", Icons.Default.Folder),
+    if (docente) null else Pestana(Rutas.CASOS_ALUMNO, "Casos", Icons.Default.Gavel),
     Pestana(Rutas.PERFIL, "Perfil", Icons.Default.Person)
 )
 
@@ -439,6 +441,11 @@ private fun ContenidoApp(
                             }
                         }
                     )
+                }
+
+                // ----- casos simulados del alumno -----
+                composable(Rutas.CASOS_ALUMNO) {
+                    CasosAlumnoScreen(alias = alias, asignaturas = asignaturas)
                 }
 
                 // ----- material de los docentes -----
