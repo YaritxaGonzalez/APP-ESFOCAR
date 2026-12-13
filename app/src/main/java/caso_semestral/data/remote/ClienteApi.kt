@@ -36,4 +36,6 @@ object ClienteApi {
     val cuenta: CuentaApi by lazy { retrofit.create(CuentaApi::class.java) }
 
     val casos: CasoApi by lazy { retrofit.create(CasoApi::class.java) }
+
+    val unidades: UnidadApi by lazy { retrofit.create(UnidadApi::class.java) }
 }

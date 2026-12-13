@@ -93,14 +93,42 @@ private val MIGRACION_4_5 = object : Migration(4, 5) {
     }
 }
 
+// v5 -> v6: unidades (con su contenido y los datos del material) sin internet
+private val MIGRACION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `unidades_locales` (" +
+                    "`id` INTEGER NOT NULL, `asignaturaId` INTEGER NOT NULL, `orden` INTEGER NOT NULL, " +
+                    "`titulo` TEXT NOT NULL, `descripcion` TEXT, PRIMARY KEY(`id`))"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_unidades_locales_asignaturaId` ON `unidades_locales` (`asignaturaId`)")
+
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `contenido_unidad` (" +
+                    "`unidadId` INTEGER NOT NULL, `tipo` TEXT NOT NULL, `contenidoId` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`unidadId`, `tipo`, `contenidoId`), " +
+                    "FOREIGN KEY(`unidadId`) REFERENCES `unidades_locales`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_contenido_unidad_unidadId` ON `contenido_unidad` (`unidadId`)")
+
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `material_locales` (" +
+                    "`id` INTEGER NOT NULL, `asignaturaId` INTEGER NOT NULL, `nombre` TEXT NOT NULL, " +
+                    "`mime` TEXT NOT NULL, `tamano` INTEGER NOT NULL, PRIMARY KEY(`id`))"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_material_locales_asignaturaId` ON `material_locales` (`asignaturaId`)")
+    }
+}
+
 @Database(
     entities = [
         UsuarioEntity::class, DocumentoEntity::class, UsuarioAsignaturaEntity::class,
         QuizLocalEntity::class, PreguntaLocalEntity::class, OpcionLocalEntity::class,
         IntentoLocalEntity::class,
-        CasoLocalEntity::class, AlternativaLocalEntity::class, RespuestaCasoEntity::class
+        CasoLocalEntity::class, AlternativaLocalEntity::class, RespuestaCasoEntity::class,
+        UnidadLocalEntity::class, ContenidoUnidadEntity::class, MaterialLocalEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -110,6 +138,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun usuarioAsignaturaDao(): UsuarioAsignaturaDao
     abstract fun quizLocalDao(): QuizLocalDao
     abstract fun casoLocalDao(): CasoLocalDao
+    abstract fun unidadLocalDao(): UnidadLocalDao
 
     companion object {
         @Volatile private var instancia: AppDatabase? = null
@@ -120,7 +149,7 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "esfocar.db"
-                ).addMigrations(MIGRACION_1_2, MIGRACION_2_3, MIGRACION_3_4, MIGRACION_4_5)
+                ).addMigrations(MIGRACION_1_2, MIGRACION_2_3, MIGRACION_3_4, MIGRACION_4_5, MIGRACION_5_6)
                     .build().also { instancia = it }
             }
     }
