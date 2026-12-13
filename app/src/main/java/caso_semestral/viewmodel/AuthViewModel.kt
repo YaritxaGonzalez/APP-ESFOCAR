@@ -5,7 +5,10 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.caso_semestral.data.AuthRepository
+import com.example.caso_semestral.data.CatalogoAsignaturas
 import com.example.caso_semestral.data.FotoPerfilRepository
+import com.example.caso_semestral.data.ResultadoLogin
+import com.example.caso_semestral.data.ResultadoRegistro
 import com.example.caso_semestral.data.SesionManager
 import com.example.caso_semestral.data.local.AppDatabase
 import com.example.caso_semestral.model.Asignatura
@@ -20,13 +23,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import com.example.caso_semestral.data.ResultadoLogin
-import com.example.caso_semestral.data.ResultadoRegistro
-import com.example.caso_semestral.data.CatalogoAsignaturas
 
 // Estado de la sesión: evita mostrar el login un instante mientras se lee DataStore
 sealed interface EstadoSesion {
@@ -48,7 +49,7 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
     private val fotoRepo = FotoPerfilRepository(app, db.usuarioDao())
     private val sesion = SesionManager(app)
 
-    // asignaturas para elegir al registrarse: vienen del backend (o de la lista local si no hay red)
+    // todas las asignaturas: vienen del backend (o de la lista local si no hay red)
     val catalogo: StateFlow<List<Asignatura>> = CatalogoAsignaturas.lista
 
     init {
@@ -72,10 +73,16 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
     // sube de valor cada vez que cambian las asignaturas del usuario, para recalcular la lista
     private val refrescoAsignaturas = MutableStateFlow(0)
 
-    // asignaturas del usuario activo (las que cursa o las que imparte)
-    val asignaturas: StateFlow<List<Asignatura>> = combine(sesion.usuarioId, refrescoAsignaturas) { id, _ -> id }
-        .flatMapLatest { id -> if (id == null) flowOf(emptyList<Asignatura>()) else flowOf(repo.obtenerAsignaturas(id)) }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    // el estudiante cursa todas las asignaturas; el docente, solo las que imparte
+    val asignaturas: StateFlow<List<Asignatura>> =
+        combine(sesion.usuarioId, refrescoAsignaturas, catalogo) { id, _, todas -> id to todas }
+            .flatMapLatest { (id, todas) ->
+                if (id == null) flowOf(emptyList<Asignatura>())
+                else flow {
+                    emit(if (repo.obtenerRol(id) == Rol.ESTUDIANTE) todas else repo.obtenerAsignaturas(id))
+                }
+            }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     // ruta de la foto de perfil del usuario activo (null = sin foto)
     val foto: StateFlow<String?> = sesion.usuarioId
@@ -106,9 +113,8 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-
-    // paso 2 del registro: crea la cuenta en el servidor, guarda las asignaturas e inicia sesión.
-    // El estudiante necesita código de sección; el docente no.
+    // crea la cuenta en el servidor e inicia sesión.
+    // El estudiante necesita código de sección y queda en todas las asignaturas; el docente las elige.
     fun registrar(
         alias: String,
         password: String,
@@ -117,8 +123,10 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
         asignaturaIds: List<Int>,
         rol: Rol = Rol.ESTUDIANTE
     ) {
+        val ids = if (rol == Rol.ESTUDIANTE && asignaturaIds.isEmpty()) catalogo.value.map { it.id }
+        else asignaturaIds
         val faltaSeccion = rol == Rol.ESTUDIANTE && codigoSeccion.isBlank()
-        if (!validarRegistro(alias, password, repetir) || faltaSeccion || asignaturaIds.isEmpty()) {
+        if (!validarRegistro(alias, password, repetir) || faltaSeccion || ids.isEmpty()) {
             _ui.value = AuthUiState(error = "Revisa los datos ingresados")
             return
         }
@@ -131,7 +139,7 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
         }
         viewModelScope.launch {
             _ui.value = AuthUiState(cargando = true)
-            when (val resultado = repo.registrar(alias, password, codigoSeccion, asignaturaIds, rol)) {
+            when (val resultado = repo.registrar(alias, password, codigoSeccion, ids, rol)) {
                 is ResultadoRegistro.Exito -> {
                     sesion.iniciar(resultado.usuarioId)   // el registro inicia sesión automáticamente
                     _ui.value = AuthUiState()

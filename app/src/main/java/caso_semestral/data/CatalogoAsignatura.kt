@@ -9,12 +9,17 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.IOException
 
-// Asignaturas disponibles para elegir al registrarse.
-// Se piden al backend (GET /api/asignaturas); mientras llegan, o si no hay red,
-// se usa la lista local de la base simulada.
+// Todas las asignaturas. Se piden al backend (GET /api/asignaturas);
+// mientras llegan, o si no hay red, se usa esta lista (mismos id que en Neon).
 object CatalogoAsignaturas {
 
-    private val _lista = MutableStateFlow(BaseDatosSimulada().getAsignaturas())
+    private val _lista = MutableStateFlow(
+        listOf(
+            Asignatura(1, "Atención a la Comunidad"),
+            Asignatura(2, "Procedimientos Policiales"),
+            Asignatura(3, "Primeros Auxilios")
+        )
+    )
     val lista: StateFlow<List<Asignatura>> = _lista.asStateFlow()
 
     fun todas(): List<Asignatura> = _lista.value
