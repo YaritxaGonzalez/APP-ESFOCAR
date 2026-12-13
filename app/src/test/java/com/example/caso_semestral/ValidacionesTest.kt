@@ -9,12 +9,16 @@ import org.junit.Test
 
 class ValidacionesTest {
 
+
     // ---------- validarLogin ----------
     @Test fun `validarLogin acepta usuario y clave con texto`() =
         assertTrue(validarLogin("cadete01", "clave1234"))
 
     @Test fun `validarLogin rechaza una clave en blanco`() =
         assertFalse(validarLogin("cadete01", "   "))
+
+    @Test fun `validarLogin rechaza un usuario en blanco`() =
+        assertFalse(validarLogin("  ", "clave1234"))
 
     // ---------- validarRegistro ----------
     @Test fun `validarRegistro acepta datos correctos`() =
@@ -38,6 +42,9 @@ class ValidacionesTest {
     @Test fun `validarAliasPorRol rechaza el prefijo Docente_ en estudiantes`() =
         assertFalse(validarAliasPorRol("Docente_Pedro", Rol.ESTUDIANTE))
 
+    @Test fun `validarAliasPorRol rechaza el prefijo sin nombre`() =
+        assertFalse(validarAliasPorRol("Docente_", Rol.DOCENTE))
+
     // ---------- validarTema ----------
     @Test fun `validarTema acepta temas de 3 o mas caracteres`() =
         assertTrue(validarTema("  agua "))
@@ -45,10 +52,7 @@ class ValidacionesTest {
     @Test fun `validarTema rechaza temas demasiado cortos`() =
         assertFalse(validarTema("  ab "))
 
-    @Test fun `errorTema devuelve el mensaje solo si el tema no es valido`() {
-        assertNull(errorTema("agua"))
-        assertEquals("Escribe al menos 3 caracteres", errorTema("ab"))
-    }
+    @Test fun `validarTema rechaza solo espacios`() = assertFalse(validarTema("     "))
 
     // ---------- errorAliasLogin ----------
     @Test fun `errorAliasLogin pide el usuario si esta en blanco`() =
@@ -62,11 +66,6 @@ class ValidacionesTest {
 
     @Test fun `errorAliasLogin acepta cualquier alias de docente`() =
         assertNull(errorAliasLogin("docente01", Rol.DOCENTE))
-
-    @Test fun `errorPasswordLogin pide la contrasena si esta en blanco`() {
-        assertEquals("Ingresa tu contraseña", errorPasswordLogin(""))
-        assertNull(errorPasswordLogin("clave1234"))
-    }
 
     // ---------- errorAlias ----------
     @Test fun `errorAlias acepta un alias correcto`() =
@@ -89,34 +88,6 @@ class ValidacionesTest {
     @Test fun `errorAlias no deja a un estudiante usar el prefijo Docente_`() =
         assertEquals("El prefijo Docente_ es solo para docentes", errorAlias("Docente_Pedro", Rol.ESTUDIANTE))
 
-    // ---------- errorPassword / errorRepetir ----------
-    @Test fun `errorPassword valida el largo entre 8 y 64`() {
-        assertEquals("Ingresa una contraseña", errorPassword(""))
-        assertEquals("Mínimo 8 caracteres", errorPassword("1234567"))
-        assertNull(errorPassword("12345678"))
-        assertEquals("Máximo 64 caracteres", errorPassword("a".repeat(65)))
-    }
-
-    @Test fun `errorRepetir avisa si esta vacia o no coincide`() {
-        assertEquals("Repite la contraseña", errorRepetir("12345678", ""))
-        assertEquals("Las contraseñas no coinciden", errorRepetir("12345678", "87654321"))
-        assertNull(errorRepetir("12345678", "12345678"))
-    }
-
-    // ---------- errorCodigoSeccion ----------
-    @Test fun `errorCodigoSeccion valida que no este vacio, sea corto y sin espacios`() {
-        assertEquals("Ingresa el código de sección", errorCodigoSeccion("  "))
-        assertEquals("Máximo 20 caracteres", errorCodigoSeccion("A".repeat(21)))
-        assertEquals("El código no lleva espacios", errorCodigoSeccion("SEC A 2026"))
-        assertNull(errorCodigoSeccion(" SEC-A-2026 "))
-    }
-
-    // ---------- errorAsignaturas ----------
-    @Test fun `errorAsignaturas exige al menos una`() {
-        assertEquals("Elige al menos una asignatura", errorAsignaturas(emptyList()))
-        assertNull(errorAsignaturas(listOf(1)))
-    }
-
     // ---------- registroPaso1Valido ----------
     @Test fun `registroPaso1Valido exige codigo de seccion solo a los estudiantes`() {
         assertFalse(registroPaso1Valido("cadete01", "12345678", "12345678", "", Rol.ESTUDIANTE))
@@ -128,5 +99,93 @@ class ValidacionesTest {
         assertFalse(registroPaso1Valido("abc", "12345678", "12345678", "SEC-A-2026", Rol.ESTUDIANTE))
         assertFalse(registroPaso1Valido("cadete01", "1234", "1234", "SEC-A-2026", Rol.ESTUDIANTE))
         assertFalse(registroPaso1Valido("cadete01", "12345678", "otra-clave", "SEC-A-2026", Rol.ESTUDIANTE))
+    }
+
+    @Test fun `registroPaso1Valido rechaza a un docente sin prefijo`() =
+        assertFalse(registroPaso1Valido("maria123", "12345678", "12345678", "", Rol.DOCENTE))
+
+    // ---------- errorAsignaturas ----------
+    // REEMPLAZAR `errorAsignaturas exige al menos una`
+    @Test fun `errorAsignaturas rechaza la lista vacia`() =
+        assertEquals("Elige al menos una asignatura", errorAsignaturas(emptyList()))
+
+    // NUEVA
+    @Test fun `errorAsignaturas acepta una`() = assertNull(errorAsignaturas(listOf(1)))
+
+    // NUEVA
+    @Test fun `errorAsignaturas acepta varias`() = assertNull(errorAsignaturas(listOf(1, 2, 3)))
+
+    // ---------- errorCodigoSeccion ----------
+    // REEMPLAZAR `errorCodigoSeccion valida que no este vacio, sea corto y sin espacios`
+    @Test fun `errorCodigoSeccion pide el codigo`() =
+        assertEquals("Ingresa el código de sección", errorCodigoSeccion("  "))
+
+    // NUEVA
+    @Test fun `errorCodigoSeccion controla el maximo de 20`() {
+        assertNull(errorCodigoSeccion("A".repeat(20)))
+        assertEquals("Máximo 20 caracteres", errorCodigoSeccion("A".repeat(21)))
+    }
+
+    // NUEVA
+    @Test fun `errorCodigoSeccion rechaza espacios internos`() =
+        assertEquals("El código no lleva espacios", errorCodigoSeccion("SEC A"))
+
+    // NUEVA
+    @Test fun `errorCodigoSeccion ignora espacios en los extremos`() =
+        assertNull(errorCodigoSeccion(" SEC-A-2026 "))
+
+    // ---------- errorPasswordLogin ----------
+    // REEMPLAZAR `errorPasswordLogin pide la contrasena si esta en blanco`
+    @Test fun `errorPasswordLogin pide la clave vacia`() =
+        assertEquals("Ingresa tu contraseña", errorPasswordLogin(""))
+
+    // NUEVA
+    @Test fun `errorPasswordLogin trata los espacios como vacio`() =
+        assertEquals("Ingresa tu contraseña", errorPasswordLogin("   "))
+
+    // NUEVA
+    @Test fun `errorPasswordLogin no exige largo minimo`() = assertNull(errorPasswordLogin("1"))
+
+    // ---------- errorPassword ----------
+    // REEMPLAZAR `errorPassword valida el largo entre 8 y 64`
+    @Test fun `errorPassword pide la clave vacia`() =
+        assertEquals("Ingresa una contraseña", errorPassword(""))
+
+    // NUEVA
+    @Test fun `errorPassword controla el limite inferior`() {
+        assertEquals("Mínimo 8 caracteres", errorPassword("a".repeat(7)))
+        assertNull(errorPassword("a".repeat(8)))
+    }
+
+    // NUEVA
+    @Test fun `errorPassword controla el limite superior`() {
+        assertNull(errorPassword("a".repeat(64)))
+        assertEquals("Máximo 64 caracteres", errorPassword("a".repeat(65)))
+    }
+
+    // ---------- errorRepetir ----------
+    // REEMPLAZAR `errorRepetir avisa si esta vacia o no coincide`
+    @Test fun `errorRepetir pide repetir la clave`() =
+        assertEquals("Repite la contraseña", errorRepetir("12345678", ""))
+
+    // NUEVA
+    @Test fun `errorRepetir distingue mayusculas`() =
+        assertEquals("Las contraseñas no coinciden", errorRepetir("Clave123", "clave123"))
+
+    // NUEVA
+    @Test fun `errorRepetir acepta claves identicas`() =
+        assertNull(errorRepetir("12345678", "12345678"))
+
+    // ---------- errorTema ----------
+    // REEMPLAZAR `errorTema devuelve el mensaje solo si el tema no es valido`
+    @Test fun `errorTema acepta exactamente 3 caracteres`() = assertNull(errorTema("sol"))
+
+    // NUEVA
+    @Test fun `errorTema rechaza 2 caracteres`() =
+        assertEquals("Escribe al menos 3 caracteres", errorTema("ab"))
+
+    // NUEVA
+    @Test fun `errorTema no cuenta espacios sobrantes`() {
+        assertTrue(errorTema("  ab  ") != null)
     }
 }
