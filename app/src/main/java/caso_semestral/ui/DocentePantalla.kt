@@ -21,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,6 +58,12 @@ fun InicioDocenteScreen(
     onIrQuizzes: () -> Unit,
     onAbrir: (Int) -> Unit
 ) {
+    var organizando by rememberSaveable { mutableStateOf(false) }
+    if (organizando) {
+        OrganizarUnidadesScreen(alias, asignaturas, onVolver = { organizando = false })
+        return
+    }
+
     val conectado = rememberHayConexion()
     var editandoAsignaturas by remember { mutableStateOf(false) }
     val colorEstado = if (conectado) OroAcento else ColorSinInternetDocente
@@ -184,6 +191,25 @@ fun InicioDocenteScreen(
             }
         }
 
+        // Unidades
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = ColorDocente)
+        ) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("UNIDADES", color = OroAcento, fontSize = 11.sp)
+                Text("Organizar unidades", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text("Mueve tus quizzes, casos y archivos a la unidad que corresponda.", color = TextoClaro, fontSize = 14.sp)
+                Button(
+                    onClick = { organizando = true },
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = ColorDocente)
+                ) { Text("Organizar", fontWeight = FontWeight.Bold) }
+            }
+        }
+
         // Material reciente: los 2 más nuevos (la lista ya viene ordenada por fecha)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Material reciente", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
@@ -219,7 +245,6 @@ fun InicioDocenteScreen(
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("PRÓXIMAMENTE", color = OroAcento, fontSize = 11.sp)
                 Text("Más herramientas para docentes", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                Text("· Crear casos simulados", color = TextoClaro, fontSize = 14.sp)
                 Text("· Ver resultados de estudiantes", color = TextoClaro, fontSize = 14.sp)
             }
         }
