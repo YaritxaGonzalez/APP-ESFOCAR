@@ -123,5 +123,5 @@ cd backend && ./gradlew test
 
 | Nombre | Rol |
 |--------|-----|
-| _Nombre 1_ | Fullstack (Android + backend) |
-| _Nombre 2_ | Fullstack (Android + backend) |
+| Antonella Aliaga | Fullstack (Android + backend) |
+| Yaritxa Gonzalez | Fullstack (Android + backend) |
