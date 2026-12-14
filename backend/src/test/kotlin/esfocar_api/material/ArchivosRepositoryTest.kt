@@ -9,136 +9,145 @@ import org.mockito.Mockito.`when` as cuando
 import java.sql.Timestamp
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ArchivosRepositoryTest {
-
     private val falso = JdbcFalso()
     private val quizzes = mock(QuizRepository::class.java)
     private val repo = ArchivosRepository(falso.jdbc, quizzes)
-
     private val fecha = Timestamp.valueOf("2026-01-01 10:00:00")
+    private val esperado = ArchivoResumen(55L, 3L, "a.pdf", "application/pdf", 9L, "2026-01-01T10:00")
 
-    // ---------- guardar ----------
-    @Test
+    private fun fila(nombre: String? = "a.pdf", mime: String? = "application/pdf", cuando: Timestamp? = fecha) =
+        mapOf<String, Any?>("id" to 55L, "asignatura_id" to 3L, "nombre" to nombre,
+            "mime" to mime, "tamano" to 9L, "actualizado" to cuando)
+
+    private fun guardar(datos: ByteArray = ByteArray(2)): Long {
+        cuando(quizzes.unidadPorDefecto(3L)).thenReturn(20L)
+        return repo.guardar(1L, 3L, "a.pdf", "application/pdf", datos)
+    }
+
+    // guardar
+    @Test // R
     fun `guardar retira el archivo anterior, inserta el nuevo y devuelve su id`() {
-        val bytes = "hola!".toByteArray()
-        cuando(quizzes.unidadPorDefecto(3L)).thenReturn(20L)
         falso.valor("INSERT INTO documento", 55L)
-        falso.regla("UPDATE documento") { 1 }
-
-        val id = repo.guardar(1L, 3L, "a.pdf", "application/pdf", bytes)
-
-        assertEquals(55L, id)
-        val parametros = falso.llamada("INSERT INTO documento").parametros
-        assertEquals(listOf<Any?>(20L, 1L, "a.pdf", "application/pdf", 5L), parametros.take(5))
-        assertContentEquals(bytes, parametros[5] as ByteArray)
-        val orden = falso.llamadas.map { it.sql }
-        assertTrue(
-            orden.indexOfFirst { it.contains("UPDATE documento") } <
-                    orden.indexOfFirst { it.contains("INSERT INTO documento") }
-        )
+        assertEquals(55L, guardar())
+        val sql = falso.llamadas.map { it.sql }
+        assertTrue(sql.indexOfFirst { it.startsWith("UPDATE documento") } <
+                sql.indexOfFirst { it.startsWith("INSERT INTO documento") })
     }
-
-    @Test
+    @Test // R
     fun `guardar cuelga el documento de la unidad por defecto de la asignatura`() {
-        cuando(quizzes.unidadPorDefecto(3L)).thenReturn(20L)
         falso.valor("INSERT INTO documento", 56L)
-
-        repo.guardar(1L, 3L, "b.pdf", "application/pdf", ByteArray(2))
-
+        val datos = "hola!".toByteArray()
+        guardar(datos)
         verify(quizzes).unidadPorDefecto(3L)
-        assertEquals(20L, falso.llamada("INSERT INTO documento").parametros[0])
+        val p = falso.llamada("INSERT INTO documento").parametros
+        assertEquals(listOf<Any?>(20L, 1L, "a.pdf", "application/pdf", 5L), p.take(5))
+        assertContentEquals(datos, p[5] as ByteArray)
+    }
+    @Test // N
+    fun `guardar falla si la base no devuelve id`() {
+        assertFailsWith<NullPointerException> { guardar() }
     }
 
-    // ---------- retirar ----------
-    @Test
+    // retirar
+    @Test // R
     fun `retirar hace borrado logico y devuelve las filas afectadas`() {
         falso.regla("UPDATE documento SET eliminado = 1") { 2 }
-
         assertEquals(2, repo.retirar(1L, 3L, "a.pdf"))
         assertEquals(listOf<Any?>(1L, "a.pdf", 3L), falso.llamada("UPDATE documento").parametros)
     }
-
-    @Test
+    @Test // R
     fun `retirar sin coincidencias devuelve 0`() {
         assertEquals(0, repo.retirar(1L, 3L, "no-existe.pdf"))
     }
+    @Test // N
+    fun `retirar nunca borra filas`() {
+        repo.retirar(1L, 3L, "a.pdf")
+        assertTrue(falso.llamadas.none { it.sql.contains("DELETE") })
+    }
 
-    // ---------- deAsignatura ----------
-    @Test
+    // deAsignatura
+    @Test // R
     fun `deAsignatura convierte las filas en resumenes`() {
-        falso.consulta(
-            "WHERE u.asignatura_id = ? AND d.eliminado = 0",
-            mapOf("id" to 55L, "asignatura_id" to 3L, "nombre" to "a.pdf",
-                "mime" to "application/pdf", "tamano" to 9L, "actualizado" to fecha)
-        )
-
-        assertEquals(
-            listOf(ArchivoResumen(55L, 3L, "a.pdf", "application/pdf", 9L, "2026-01-01T10:00")),
-            repo.deAsignatura(3L)
-        )
+        falso.consulta("u.asignatura_id = ?", fila())
+        assertEquals(listOf(esperado), repo.deAsignatura(3L))
     }
-
-    @Test
+    @Test // R
     fun `deAsignatura usa valores por defecto cuando faltan nombre, mime o fecha`() {
-        falso.consulta(
-            "WHERE u.asignatura_id = ? AND d.eliminado = 0",
-            mapOf("id" to 1L, "asignatura_id" to 3L, "nombre" to null,
-                "mime" to null, "tamano" to 0L, "actualizado" to null)
-        )
-
+        falso.consulta("u.asignatura_id = ?", fila(null, null, null))
         assertEquals(
-            listOf(ArchivoResumen(1L, 3L, "archivo", "application/octet-stream", 0L, "")),
+            listOf(esperado.copy(nombre = "archivo", mime = "application/octet-stream", actualizado = "")),
             repo.deAsignatura(3L)
         )
     }
-
-    // ---------- resumen ----------
-    @Test
-    fun `resumen devuelve el archivo pedido`() {
-        falso.consulta(
-            "WHERE d.id = ?",
-            mapOf("id" to 55L, "asignatura_id" to 3L, "nombre" to "a.pdf",
-                "mime" to "application/pdf", "tamano" to 9L, "actualizado" to fecha)
-        )
-
-        assertEquals(55L, repo.resumen(55L)?.id)
+    @Test // N
+    fun `deAsignatura excluye eliminados y no lee el contenido`() {
+        repo.deAsignatura(3L)
+        val sql = falso.llamadas.single().sql
+        assertTrue(sql.contains("d.eliminado = 0"))
+        assertTrue(!sql.contains("contenido"))
     }
 
-    @Test
+    // deAutor
+    @Test // N
+    fun `deAutor convierte las filas`() {
+        falso.consulta("d.autor_id = ?", fila())
+        assertEquals(listOf(esperado), repo.deAutor(1L))
+    }
+    @Test // N
+    fun `deAutor devuelve vacio`() {
+        assertTrue(repo.deAutor(1L).isEmpty())
+    }
+    @Test // N
+    fun `deAutor consulta por el autor sin eliminados`() {
+        repo.deAutor(1L)
+        val llamada = falso.llamada("d.autor_id = ?")
+        assertTrue(llamada.sql.contains("d.eliminado = 0"))
+        assertEquals(listOf<Any?>(1L), llamada.parametros)
+    }
+
+    // resumen
+    @Test // R
+    fun `resumen devuelve el archivo pedido`() {
+        falso.consulta("WHERE d.id = ?", fila())
+        assertEquals(esperado, repo.resumen(55L))
+    }
+    @Test // R
     fun `resumen devuelve null si el archivo no existe`() {
         assertNull(repo.resumen(999L))
     }
-
-    // ---------- contenido ----------
-    @Test
-    fun `contenido devuelve nombre, tipo y bytes`() {
-        val bytes = "pdf".toByteArray()
-        falso.consulta(
-            "SELECT nombre, mime, contenido FROM documento",
-            mapOf("nombre" to "clase.pdf", "mime" to "application/pdf", "contenido" to bytes)
-        )
-
-        val c = repo.contenido(55L)!!
-
-        assertEquals("clase.pdf", c.nombre)
-        assertEquals("application/pdf", c.mime)
-        assertContentEquals(bytes, c.bytes)
+    @Test // N
+    fun `resumen consulta por id`() {
+        repo.resumen(55L)
+        assertEquals(listOf<Any?>(55L), falso.llamadas.single().parametros)
     }
 
-    @Test
-    fun `contenido usa valores por defecto si las columnas son nulas`() {
-        falso.consulta(
-            "SELECT nombre, mime, contenido FROM documento",
-            mapOf("nombre" to null, "mime" to null, "contenido" to null)
-        )
-
+    // contenido
+    @Test // R
+    fun `contenido devuelve nombre, tipo y bytes`() {
+        val datos = "pdf".toByteArray()
+        falso.consulta("SELECT nombre, mime, contenido",
+            mapOf("nombre" to "clase.pdf", "mime" to "application/pdf", "contenido" to datos))
         val c = repo.contenido(55L)!!
-
+        assertEquals("clase.pdf", c.nombre)
+        assertEquals("application/pdf", c.mime)
+        assertContentEquals(datos, c.bytes)
+    }
+    @Test // R
+    fun `contenido usa valores por defecto si las columnas son nulas`() {
+        falso.consulta("SELECT nombre, mime, contenido",
+            mapOf("nombre" to null, "mime" to null, "contenido" to null))
+        val c = repo.contenido(55L)!!
         assertEquals("archivo", c.nombre)
         assertEquals("application/octet-stream", c.mime)
         assertEquals(0, c.bytes.size)
+    }
+    @Test // N
+    fun `contenido devuelve null si no existe`() {
+        assertNull(repo.contenido(999L))
     }
 }

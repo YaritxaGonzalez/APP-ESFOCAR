@@ -8,6 +8,7 @@ import org.junit.Test
 
 class SeguridadTest {
 
+
     // ---------- nuevoSalt ----------
     @Test fun `nuevoSalt genera 16 bytes en hexadecimal`() =
         assertTrue(Seguridad.nuevoSalt().matches(Regex("[0-9a-f]{32}")))
@@ -35,5 +36,9 @@ class SeguridadTest {
     @Test fun `coincide rechaza una clave incorrecta`() {
         val salt = Seguridad.nuevoSalt()
         assertFalse(Seguridad.coincide("incorrecta1", salt, Seguridad.hash("clave1234", salt)))
+    }
+
+    @Test fun `coincide rechaza un hash vacio`() {
+        assertFalse(Seguridad.coincide("clave1234", Seguridad.nuevoSalt(), ""))
     }
 }

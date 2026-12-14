@@ -25,6 +25,13 @@ class SaludControllerTest {
         verifyNoInteractions(jdbc)
     }
 
+    @Test
+    fun `salud responde ok aunque la base este caida`() {
+        cuando(jdbc.queryForObject(sql, Int::class.java)).thenThrow(RuntimeException("caida"))
+
+        assertEquals("ok", controller.salud()["estado"])
+    }
+
     // ---------- saludDb ----------
     @Test
     fun `saludDb informa ok y la cantidad de asignaturas`() {
@@ -43,5 +50,13 @@ class SaludControllerTest {
         assertEquals("error", r["estado"])
         assertEquals("IllegalStateException", r["tipo"])
         assertEquals("fallo de conexion", r["mensaje"])
+    }
+
+    @Test
+    fun `saludDb recorta el mensaje de error a 300 caracteres`() {
+        cuando(jdbc.queryForObject(sql, Int::class.java))
+            .thenThrow(RuntimeException("x".repeat(500)))
+
+        assertEquals("x".repeat(300), controller.saludDb()["mensaje"])
     }
 }
